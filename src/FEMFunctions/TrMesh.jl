@@ -181,6 +181,54 @@ function TrMesh_Rectangle_Create!(MeshFile::String,
     return
     
 end 
+
+#Create polygonal mesh with BAMG:
+function TrMesh_Polygonal_Create!(MeshFile::String,
+    xv::Vector{Float64}, yv::Vector{Float64}, h::Float64)
+    
+    #Check file extension:
+    MeshFile_length     = length(MeshFile)
+    if MeshFile[MeshFile_length-3:MeshFile_length]!=".geo"
+        error("MeshFile extension must be .geo")
+    end 
+
+    #Number of vertices:
+    nVerts      = length(xv)
+    if length(yv)!=nVerts
+        error("xv and yv must be the same length")
+    end     
+    
+    #Create auxiliary file with Bamg input:
+    file_ptr 	= open(MeshFile, "w")
+    write(file_ptr,"MeshVersionFormatted 0\n")
+    write(file_ptr,"Dimension 2\n")
+    write(file_ptr,"Vertices $(nVerts)\n")
+    
+    #Write vertices:
+    for ii=1:nVerts
+        write(file_ptr, "$(xv[ii]) $(yv[ii]) $ii\n")
+    end 
+
+    #Write edges:
+    write(file_ptr, "Edges $(nVerts)\n")
+    for ii=1:nVerts-1
+        write(file_ptr, "$(ii) $(ii+1) $(ii)\n")
+    end
+    write(file_ptr, "$(nVerts) 1 $(nVerts)\n")
+
+    #Set target h for vertices
+    write(file_ptr, "hVertices\n")
+    for ii=1:nVerts
+        write(file_ptr, "$h ")
+    end
+    write(file_ptr,"\n")
+    
+    close(file_ptr)
+    
+    return
+    
+end
+
 		
 		
 function TrMesh_Read(file::String, MeshOrder::Int, nBoundaries::Int)
