@@ -2,7 +2,7 @@ include("test_CompressibleFlow.jl")
 include("InputData/ReactiveGasAuxFunctions.jl")
 
 function ShockFlame2_FXP(; FesOrder::Int=3, 
-    tfhat::Float64=20.0, RKMethod::String="KC35",
+    tf_hat::Float64=20.0, RKMethod::String="KC35",
     epsilon_hat::Float64=0e-2, nu_hat::Float64=1e-2, kappa_rho_cv_hat::Float64=0e-6, D_hat::Float64=1e-2, 
     YF0::Float64=1.0-1e-8, YX0::Float64=0.0,  
     delta_flame_hat::Float64=1.0, delta_shock_hat::Float64=max(epsilon_hat,nu_hat),
@@ -65,7 +65,7 @@ function ShockFlame2_FXP(; FesOrder::Int=3,
     Lc              = uc*tc
     
     #Update Deltats:
-    tf              = tfhat * tc
+    tf              = tf_hat * tc
     Deltat_SaveFig  = Deltathat_SaveFig * tc
     Deltat_SaveRes  = Deltathat_SaveRes
     Deltat0         = Deltat0hat * tc
