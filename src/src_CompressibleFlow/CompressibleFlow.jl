@@ -195,6 +195,15 @@ mutable struct SlipAdiabatic <: BoundConds
 
 end
 
+#No slip + adiabatic condition at a wall. nSpecies+3 conditions:
+#   fmass_(k,j) n_j = 0     no mass flux, k=1,...,nSpecies
+#   m_n             = 0     zero normal velocity
+#   m_t             = 0     zero tangent velocity
+#   q_j n_j         = 0     no heat flux
+mutable struct NoSlipAdiabatic <: BoundConds
+
+end
+
 #Subsonic inlet. nSpecies+3 conditions:
 #   rhoY_k          = rhoY_k_BC
 #   rhovx           = rhovx_BC 

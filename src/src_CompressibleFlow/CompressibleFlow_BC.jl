@@ -365,6 +365,213 @@ function bflux!(model::GasModel, BC::SlipAdiabatic,
     
 end
 
+#NoSlipAdiabatic boundary. 3+nSpecies conditions:
+#   fmass_(k,j) n_j = 0     no mass flux, k=1,...,nSpecies
+#   m_n             = 0     zero normal velocity
+#   m_t             = 0     zero tangent velocity
+#   q_j n_j         = 0     no heat flux
+function qBC_(model::GasModel, BC::NoSlipAdiabatic, 
+    t::Float64, x::Vector{MFloat}, q::Vector{MFloat},
+    ComputeJ::Bool) where MFloat<:Matrix{Float64}
+    
+    nSpecies                = model.nSpecies
+    nVars                   = model.nVars
+    
+    #Allocate:
+    qBC                     = Vector{MFloat}(undef,nVars)
+    dqBC_dq                 = Matrix{MFloat}(undef,nVars,nVars)
+    
+    #Same densities:
+    for II in 1:nSpecies
+        qBC[II]             = @tturbo @. q[II]
+    end
+    if ComputeJ
+        alloc!(dqBC_dq, size(q[1]))
+        for II in 1:nSpecies
+            @tturbo @. dqBC_dq[II,II]   = 1.0
+        end
+    end
+       
+    #Zero momentum in normal and tangent directions:
+    qBC[nSpecies+1]         = @tturbo @. 0.0*q[nSpecies+1]
+    qBC[nSpecies+2]         = @tturbo @. 0.0*q[nSpecies+2]
+    
+    #Extrapolate internal energy. Note that
+    #   rhoE    = rhoe + 0.5*(m_n^2 + m_t^2)/rho
+    #   rhoE_BC = rhoe 
+    #so
+    #   rhoE_BC = rhoE - 0.5*(m_n^2+m_t^2)/rho
+    rho                 = sum(q[1:model.nSpecies])
+    qBC[nSpecies+3]     = @tturbo @. q[nSpecies+3] - 0.5*(q[nSpecies+1]^2+q[nSpecies+2]^2)/rho
+    if ComputeJ
+        for JJ=1:nSpecies
+            @tturbo @. dqBC_dq[nSpecies+3, JJ]      = +0.5*(q[nSpecies+1]^2+q[nSpecies+2]^2)/rho^2
+        end
+        @tturbo @. dqBC_dq[nSpecies+3, nSpecies+1]  = -q[nSpecies+1]/rho
+        @tturbo @. dqBC_dq[nSpecies+3, nSpecies+2]  = -q[nSpecies+2]/rho
+        @tturbo @. dqBC_dq[nSpecies+3, nSpecies+3]  = 1.0
+    end
+    
+    return qBC, dqBC_dq
+    
+end
+function bflux!(model::GasModel, BC::NoSlipAdiabatic, 
+    _bqp::TrBintVars, ComputeJ::Bool)
+    
+    nSpecies                = model.nSpecies
+    nVars                   = nSpecies+3
+    
+    nb                      = _bqp.nb
+    tb                      = _bqp.tb
+    t                       = _bqp.t
+    x                       = _bqp.x
+    u                       = _bqp.u
+    du                      = _bqp.gradu
+    ParentElems             = _bqp.Binteg2D.bmesh.ParentElems
+    metric                  = _bqp.Binteg2D.mesh.metric
+    bflux                   = _bqp.f
+    dbflux_du               = _bqp.df_du
+    dbflux_dgradu           = _bqp.df_dgradu
+    h                       = 1.0./sqrt.(metric.lambda_bar[ParentElems])*ones(1,_bqp.nqp)
+    
+    #Rotation matrices:
+    dq_du                   = dq_du_boundary(nb, tb, nVars)
+    du_dq                   = du_dq_boundary(nb, tb, nVars)
+    
+    #----------------------------------------------------------------
+    #Hyperbolic flux. Impose conditions on "u":
+    
+    #NOTE: The procedure is:
+    #1) Rotate u to obtain q.
+    #2) From q, define qBC.
+    #3) Rotate qBC to obtain uBC.
+    #4) Compute flux(uBC) and dfn_I/du_J = dfn/duBC_K * duBC_K/dqBC_L * dqBC_L/dq_M * dq_M/du_J
+    
+    #Rotate, impose BC and rotate again:
+    q                       = uRotate(nb, tb, u) 
+    qBC, dqBC_dq            = qBC_(model, BC, t, x, q, ComputeJ)
+    uBC                     = qRotate(nb, tb, qBC)
+    
+    #Matrix duBC_du:
+    duBC_du                 = Matrix{Matrix{Float64}}(undef,nVars,nVars)
+    if ComputeJ
+        alloc!(duBC_du, size(u[1]))
+        duBC_dqBC           = du_dq #depends only on the geometry
+        for II=1:nVars, JJ=1:nVars, KK=1:nVars, LL=1:nVars
+            @mlv    duBC_du[II,JJ]      += duBC_dqBC[II,KK]*dqBC_dq[KK,LL]*dq_du[LL,JJ]
+        end
+    end
+
+    #Compute hyperbolic flux:
+    flux, dflux_duBC, dflux_dgraduBC    = FluxAllocate(nVars, size(u[1]), ComputeJ)
+    uBCdep                              = DepVars(model, t, x, uBC, ComputeJ)
+    HyperbolicFlux!(model, uBC, uBCdep, ComputeJ, flux, dflux_duBC)
+    fn, dfn_duBC, dfn_dgraduBC          = ProjectFlux(flux, dflux_duBC, dflux_dgraduBC, 
+                                            nb, ComputeJ)
+    
+    #Update boundary flux.
+    #Note that
+    #   df_I/du_J = df_I/duBC_K * duBC_K/du_J:  
+    for II=1:nVars
+        @mlv    bflux[II]                   += fn[II]
+        if ComputeJ
+            for JJ=1:nVars, KK=1:nVars
+                @mlv    dbflux_du[II,JJ]    += dfn_duBC[II,KK]*duBC_du[KK,JJ]
+            end
+        end
+    end
+    
+    #Add penalty terms:
+    penalty!(model, h, u, uBC, duBC_du, uBCdep, ComputeJ, bflux, dbflux_du)
+
+    #----------------------------------------------------------------
+    #Viscous flux. Impose conditions on "f". 
+    
+    #NOTE: The procedure is:
+    #1) Obtain fn_I from u and grad u.
+    #2) Rotate fn_I to obtain g_I.
+    #3) From g_I, obtain gBC_I.
+    #4) Rotate gBC to obtain fnBC.
+    #5) Compute dfnBC_I/du_J = dfnBC_I/dgBC_K * dgBC_K/dg_L * dg_L/dfn_M * dfn_M/du_J
+    #   and dfnBC_I/d(du_J/dx_k) = dfnBC_I/dgBC_K * dgBC_K/dg_L * dg_L/dfn_M * dfn_M/d(du_J/dx_k)
+    
+    #Change pointers and reset fluxes:
+    dflux_du        = dflux_duBC
+    dflux_dgradu    = dflux_dgraduBC
+    zero!(flux)
+    if ComputeJ
+        zero!(dflux_du)
+        zero!(dflux_dgradu)
+    end
+    
+    #Compute viscous flux:
+    udep    = uBCdep
+    nu      = udep[DepVarIndex(model, "nu")][1]
+    beta    = udep[DepVarIndex(model, "beta")][1]
+    epsilon = udep[DepVarIndex(model, "epsilon")][1]
+    ViscousFlux!(model, nu, beta, u, udep, du, ComputeJ, flux, dflux_du, dflux_dgradu)
+    epsilonFlux!(model, epsilon, du, ComputeJ, flux, dflux_dgradu)
+    
+    #Total normal flux (f_{Ij} n_j) through the boundary. Note that mass diffusion and thermal 
+    #diffusion have already been ignored (i.e., set to zero):
+    fn, dfn_du, dfn_dgradu      = ProjectFlux(flux, dflux_du, dflux_dgradu, nb, ComputeJ) 
+    
+    #Rotate fluxes: (this means rotate momentum fluxes to (n,t) axis)
+    g                           = uRotate(nb, tb, fn)
+    
+    #Force zero mass fluxes, zero viscous forces in tangent direction and zero heat flux.
+    #Note that v_i tau_ij n_j = v_n tau_n + v_t tau_t = 0, so viscous forces do not 
+    #introduce power at the boundary.
+    #That is, all components of gBC are zero except the tangent and normal viscous force:
+    gBC                         = Vector{Matrix{Float64}}(undef, nVars)
+    alloc!(gBC, size(u[1]))
+    @mlv    gBC[nSpecies+1]     = g[nSpecies+1]    
+    @mlv    gBC[nSpecies+2]     = g[nSpecies+2]   
+    #
+    #Compute derivatives:
+    dgBC_dg                     = Matrix{Matrix{Float64}}(undef, nVars, nVars)
+    if ComputeJ
+        alloc!(dgBC_dg, size(u[1]))
+        @mlv    dgBC_dg[nSpecies+1,nSpecies+1]  = 1.0
+        @mlv    dgBC_dg[nSpecies+2,nSpecies+2]  = 1.0
+    end
+    
+    #Rotate again:
+    fnBC                        = qRotate(nb, tb, gBC)
+    
+    #Matrix dfnBC/dfn:
+    dfnBC_dfn                           = Matrix{Matrix{Float64}}(undef, nVars, nVars)
+    if ComputeJ
+        dfnBC_dgBC                      = du_dq
+        dg_dfn                          = dq_du
+        alloc!(dfnBC_dfn, size(u[1]))
+        for II=1:nVars, JJ=1:nVars, KK=1:nVars, LL=1:nVars
+            @mlv    dfnBC_dfn[II,JJ]    += dfnBC_dgBC[II,KK] * dgBC_dg[KK,LL] *
+                                            dg_dfn[LL,JJ]
+        end
+    end
+    
+    #Update boundary flux.
+    #Note that
+    #   dfBC_I/du_J         = dfBC_I/df_K * df_K/du_J:
+    #   dfBC_I/d(du_J/dx_j) = dfBC_I/df_K * df_K/d(du_J/dx_j):
+    for II=1:nVars
+        @mlv    bflux[II]                       += fnBC[II]
+        if ComputeJ
+            for JJ=1:nVars, KK=1:nVars
+                @mlv    dbflux_du[II,JJ]        += dfnBC_dfn[II,KK]*dfn_du[KK,JJ]
+            end
+            for JJ=1:nVars, KK=1:nVars, kk=1:2
+                @mlv    dbflux_dgradu[II,JJ,kk] += dfnBC_dfn[II,KK]*dfn_dgradu[KK,JJ,kk]
+            end
+        end
+    end
+    
+    return
+    
+end
+
+
 #Subsonic inlet. nSpecies + 3 conditions:
 #   rhoY_k          = rhoY_k_BC
 #   rhov_i          = rhov_i_BC
