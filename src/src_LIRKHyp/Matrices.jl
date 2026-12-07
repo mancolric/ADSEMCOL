@@ -261,13 +261,16 @@ function LinearSystem_SCILU0_GMRES(A::SparseMatrixCSC{Float64,Int}, solver::Solv
     nVars           = length(nFacts)
     nMaster         = maximum(view(solver.fes.ElemsDof,:,1:3*solver.fes.order))
     nDof            = solver.fes.nDof
+    nDofP           = solver.fes.PSpace.nDof
+    nDofB           = solver.fes.BSpace.nDof
     nSlaves         = nDof-nMaster
     
     #Optimal ordering for the degrees of freedom:
-    dof_RCM_inv                 = zeros(Int, nDof)
-    dof_RCM_inv[nMaster+1:nDof] = 1:nSlaves
+    dof_RCM_inv                     = zeros(Int, nDof)
+    dof_RCM_inv[nDofP+1:nDof]       = 1:nDofB               #bubbles first
+    dof_RCM_inv[nMaster+1:nDofP]    = nDofB+1:nSlaves       #inner Lagragian dof second
     #Master dof are permuted according to symmetric Cuthill-McKee:
-    dof_RCM_inv[1:nMaster]      = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
+    dof_RCM_inv[1:nMaster]          = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
     
     #For a single variable, dof "idof" goes to new position jdof=dof_RCM_inv[idof].
     #On the other hand, dof jdof of vble II goes to position
@@ -353,29 +356,21 @@ function LinearSystem_ILU0(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
     #Save pointer to original matrix:
     LS.A            = A
     
-    #=
-    #Nb of variables, master dof and slave dof:
-    nVars           = length(nFacts)
-    nMaster         = solver.fes.nDof                 #no slave dofs, system is solved directly
-    nDof            = solver.fes.nDof
-    nSlaves         = 0
-    
-    #Optimal ordering for the degrees of freedom:
-    dof_RCM_inv             = invperm(symrcm(A[1:nMaster,1:nMaster]))
-    =#
-    
     #Nb of variables, master dof and slave dof. We will solve anyway without condensing. 
     #However, this is necessary for computing a more optimal permutation:
     nVars           = length(nFacts)
     nMaster         = maximum(view(solver.fes.ElemsDof,:,1:3*solver.fes.order))
     nDof            = solver.fes.nDof
+    nDofP           = solver.fes.PSpace.nDof
+    nDofB           = solver.fes.BSpace.nDof
     nSlaves         = nDof-nMaster
     
     #Optimal ordering for the degrees of freedom:
-    dof_RCM_inv                 = zeros(Int, nDof)
-    dof_RCM_inv[nMaster+1:nDof] = 1:nSlaves
+    dof_RCM_inv                     = zeros(Int, nDof)
+    dof_RCM_inv[nDofP+1:nDof]       = 1:nDofB               #bubbles first
+    dof_RCM_inv[nMaster+1:nDofP]    = nDofB+1:nSlaves       #inner Lagragian dof second
     #Master dof are permuted according to symmetric Cuthill-McKee:
-    dof_RCM_inv[1:nMaster]      = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
+    dof_RCM_inv[1:nMaster]          = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
     
     #Once the permutation is computed, change nSlaves and nMaster, 
     #so that Ared_mm is an empty matrix:
@@ -423,13 +418,16 @@ function LinearSystem_PILU0(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
     nVars           = length(nFacts)
     nMaster         = maximum(view(solver.fes.ElemsDof,:,1:3*solver.fes.order))
     nDof            = solver.fes.nDof
+    nDofP           = solver.fes.PSpace.nDof
+    nDofB           = solver.fes.BSpace.nDof
     nSlaves         = nDof-nMaster
     
     #Optimal ordering for the degrees of freedom:
-    dof_RCM_inv                 = zeros(Int, nDof)
-    dof_RCM_inv[nMaster+1:nDof] = 1:nSlaves
+    dof_RCM_inv                     = zeros(Int, nDof)
+    dof_RCM_inv[nDofP+1:nDof]       = 1:nDofB               #bubbles first
+    dof_RCM_inv[nMaster+1:nDofP]    = nDofB+1:nSlaves       #inner Lagragian dof second
     #Master dof are permuted according to symmetric Cuthill-McKee:
-    dof_RCM_inv[1:nMaster]      = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
+    dof_RCM_inv[1:nMaster]          = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
     
     #For a single variable, dof "idof" goes to new position jdof=dof_RCM_inv[idof].
     #On the other hand, dof jdof of vble II goes to position
@@ -451,7 +449,7 @@ function LinearSystem_PILU0(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
     LS.APP          = SparseMatrixCSC{Float64,Int}(S_aux.m, S_aux.n, S_aux.colptr, 
                         S_aux.rowval, A.nzval[LS.ssPP_ss])
     LS.Pl           = PILU0_alloc(LS.APP, solver.nVars)
-
+    
     return LS
     
 end
@@ -573,7 +571,7 @@ function LinearSystem!(LS::LS_PILU0)
         LS.APP.nzval[ii]    = LS.A.nzval[LS.ssPP_ss[ii]]
     end
 #     println("Permuting matrix: ", time()-t_ini)
-    
+
     #Update PILU0 factorization:
     PILU0!(LS.Pl, LS.APP)
 #     println("Updating factorization: ", time()-t_ini)

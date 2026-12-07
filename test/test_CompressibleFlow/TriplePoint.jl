@@ -82,7 +82,7 @@ function TriplePoint(hp0::Float64, FesOrder::Int;
 #     solver.LSType           = "SCILU0Krylov"
 #     solver.LSType           = "BlockJacobi"
 #     solver.LSType           = "BlockJacobiKrylov"
-    solver.LSType           = "ILU0"
+    solver.LSType           = "PILU0"
     solver.RKMethod         = "KC35"
     
     #Set initial and boundary conditions:

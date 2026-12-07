@@ -469,12 +469,19 @@ function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0)
                                  (etaS_np1 + etaT_np1)^2*Deltat_n)
                                 /t_np1 )
         
+        #Show info:
+        nMasters            = 0
+        if solver.LSType=="PILU0"
+            nMasters        = 0
+        else
+            nMasters        = solver.Am_LS.LS.Pl.nMasters
+        end
         println("SC=", sprintf1("%d", solver.SC),
             ", t=", sprintf1("%.2e", solver.t), 
             ", Deltat=", sprintf1("%.2e", solver.Deltat), 
             ", CFL=", sprintf1("%.2e", solver.CFL), 
             ", TotalDof=", sprintf1("%d", solver.nVars*solver.fes.nDof),
-            ", MasterDof=", sprintf1("%d", solver.Am_LS.LS.Pl.nMasters),
+            ", MasterDof=", sprintf1("%d", nMasters),
             ", hp_min=", sprintf1("%.2e", minimum(_hmin(solver.mesh))/solver.FesOrder), 
             ", etaS=", sprintf1("%.2e", solver.etaS), 
             ", etaT=", sprintf1("%.2e", solver.etaT), 
