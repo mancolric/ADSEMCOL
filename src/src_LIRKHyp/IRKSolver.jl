@@ -177,7 +177,7 @@ function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0)
             #Also, the preconditioner may be just an approximate factorization or some iterations
             #of preconditioned GMRES:
             if any(uppercase(solver.LSType).==["SCILU0_GMRES", "BLOCKJACOBI", 
-                "ILU0", "ILU0_GMRES"])
+                "ILU0", "ILU0_GMRES", "PILU0"])
             
                 #Define preconditioned residual:
                 function QNResidualJ!(uhat::Vector{Float64}, gres::Vector{Float64})

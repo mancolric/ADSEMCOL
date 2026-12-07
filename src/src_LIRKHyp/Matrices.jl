@@ -236,6 +236,8 @@ function LinearSystem(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
         return LinearSystem_BlockJacobi(A, solver, nFacts)
     elseif uppercase(LSType)=="ILU0"
         return LinearSystem_ILU0(A, solver, nFacts)
+    elseif uppercase(LSType)=="PILU0"
+        return LinearSystem_PILU0(A, solver, nFacts)
     elseif uppercase(LSType)=="ILU0_GMRES"
         return LinearSystem_ILU0_GMRES(A, solver, nFacts)
     else
@@ -405,6 +407,55 @@ function LinearSystem_ILU0(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
     
 end
 
+function LinearSystem_PILU0(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
+    nFacts::Vector{Float64})
+
+    t_ini           = time()
+    
+    #Create linear system:
+    LS              = LS_PILU0()
+    
+    #Save pointer to original matrix:
+    LS.A            = A
+    
+    #Nb of variables, master dof and slave dof. We will solve anyway without condensing. 
+    #However, this is necessary for computing a more optimal permutation:
+    nVars           = length(nFacts)
+    nMaster         = maximum(view(solver.fes.ElemsDof,:,1:3*solver.fes.order))
+    nDof            = solver.fes.nDof
+    nSlaves         = nDof-nMaster
+    
+    #Optimal ordering for the degrees of freedom:
+    dof_RCM_inv                 = zeros(Int, nDof)
+    dof_RCM_inv[nMaster+1:nDof] = 1:nSlaves
+    #Master dof are permuted according to symmetric Cuthill-McKee:
+    dof_RCM_inv[1:nMaster]      = nSlaves .+ invperm(symrcm(solver.MII[1:nMaster,1:nMaster]))
+    
+    #For a single variable, dof "idof" goes to new position jdof=dof_RCM_inv[idof].
+    #On the other hand, dof jdof of vble II goes to position
+    #   (jdof-1)*nVars + II:
+    LS.pinv                 = zeros(Int, nVars*nDof)
+    LS.scaleP               = zeros(Float64, nVars*nDof)
+    @inbounds for II=1:nVars, ii=1:nDof
+        ii_new                      = dof_RCM_inv[ii]
+        iiII_new                    = (ii_new-1)*nVars+II
+        LS.pinv[(II-1)*nDof+ii]     = iiII_new
+        LS.scaleP[iiII_new]         = nFacts[II]
+    end
+    LS.p            = invperm(LS.pinv)
+    
+    #Allocate permuted matrix and ILU factorization:
+    iv,jv,          = findnz(A)
+    S_aux           = sparse(LS.pinv[iv], LS.pinv[jv], 1:length(iv))
+    LS.ssPP_ss      = S_aux.nzval
+    LS.APP          = SparseMatrixCSC{Float64,Int}(S_aux.m, S_aux.n, S_aux.colptr, 
+                        S_aux.rowval, A.nzval[LS.ssPP_ss])
+    LS.Pl           = PILU0_alloc(LS.APP, solver.nVars)
+
+    return LS
+    
+end
+
 function LinearSystem_ILU0_GMRES(A::SparseMatrixCSC{Float64,Int}, solver::SolverData,
     nFacts::Vector{Float64})
 
@@ -507,6 +558,24 @@ function LinearSystem!(LS::Union{LS_BlockJacobi, LS_ILU0, LS_ILU0_GMRES})
     
     #Update ILU0 factorization (exact for block Jacobi):
     SCILU0!(LS.Pl, LS.APP)
+#     println("Updating factorization: ", time()-t_ini)
+ 
+    return LS
+    
+end
+
+function LinearSystem!(LS::LS_PILU0)
+
+#     t_ini           = time()
+    
+    #Save data:
+    @inbounds for ii=1:length(LS.ssPP_ss)
+        LS.APP.nzval[ii]    = LS.A.nzval[LS.ssPP_ss[ii]]
+    end
+#     println("Permuting matrix: ", time()-t_ini)
+    
+    #Update PILU0 factorization:
+    PILU0!(LS.Pl, LS.APP)
 #     println("Updating factorization: ", time()-t_ini)
  
     return LS
@@ -679,6 +748,41 @@ function LS_solve!(LS::LS_ILU0, u::GenVector{Float64}, b::GenVector{Float64};
     
 end
 
+#Solve PILU0(A)*u=b:
+function LS_solve!(LS::LS_PILU0, u::GenVector{Float64}, b::GenVector{Float64};
+    RelTol::Float64=0.0, AbsTol::Float64=1e-8, MaxIter::Int=100, Display::String="notify")
+    
+#     t_ini           = time()
+    
+    #Optional arguments are necessary for compatibility with the calling function
+    
+    #Exit early if there are NaNs or Infs in b:
+    if !all(isfinite.(b))
+        return -1, 0, Inf   #flag, nIters, etaA
+    end
+        
+    #Extract variables:
+    F               = LS.Pl
+    scaleP          = LS.scaleP
+    
+    #Permute vectors:
+    bhat            = b[LS.p]
+#     uhat            = u[LS.p]
+    uhat            = zeros(length(u))
+    
+#     println("Start: ", time()-t_ini)
+    
+    #Solve PILU0(Aapprox) uhat = bhat (no iterative solver). 
+    #Permutation in ILU0 is included in this step.
+    ldiv!(uhat, F, bhat)     #Overwrites uhat
+    u[LS.p]         .= uhat
+    
+#     println("ldiv_master: ", time()-t_ini)
+    
+    return 1, 0, 0.0   #flag, nIters, etaA
+    
+end
+
 #Solve A*u=b with ILU0 + GMRES:
 function LS_solve!(LS::LS_ILU0_GMRES, u::GenVector{Float64}, b::GenVector{Float64};
     RelTol::Float64=0.0, AbsTol::Float64=1e-8, MaxIter::Int=100, Display::String="notify")
@@ -791,6 +895,19 @@ function LS_precxvector(LS::LS_ILU0, x::GenVector)
     LUPx            = L*(U*Px)
     y               = 0.0*x
     y[LS.p]         = LUPx
+    return y
+    
+end
+function LS_precxvector(LS::LS_PILU0, x::GenVector)
+
+    #P: permutation matrix arising from RCM ordering
+    #Q: permutation matrix arising from PILU, i.e., A \approx Qinv L U
+    L, U            = LUFactors(LS.Pl)
+    Px              = x[LS.p]
+    LUPx            = L*(U*Px)
+    y               = 0.0*x
+    y[F.p]          = LUPx      #Apply PILU0 permutation
+    y[LS.p]         = y         #Apply RCM ordering
     return y
     
 end

@@ -160,7 +160,7 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
     nzval           .= A.nzval
     diagptr         = ILU.diag
     auxv            = ILU.aux
-    @mlv auxv       = 0.0
+    @. auxv         = 0.0
     u_ptr           = ILU.u_ptr
     u_cols          = ILU.u_cols
     u_ss            = ILU.u_ss
@@ -176,17 +176,16 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
     t_lfacts        = 0.0
     t_columns       = 0.0
     t_erase         = 0.0
-        @warn "@inbounds "
-    for iBlock=1:nBlocks, ilocal=1:BlockSize
+    @inbounds for iBlock=1:nBlocks, ilocal=1:BlockSize
     
-        #Global row:
+        #Global row/column:
         ii          = (iBlock-1)*BlockSize + ilocal
         
         #L is currently stored under the diagonal and in columns 1:i-1. The diagonal terms are 1.
         #U is stored in the rest of the matrix.
         #Initially, L=I and U=A.
         
-        t_ini2      = time()
+#         t_ini2      = time()
         
         #Current pivot:
         s_ii        = diagptr[ii]
@@ -201,6 +200,16 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
             end
         end
         
+        #Check block is not singular:
+        if amax==0.0
+            block   = (iBlock-1)*BlockSize+1:iBlock*BlockSize
+#             println("A = ")
+#             display(A[block, block])
+#             println("L U factors = ")
+#             display(LU[block, block])
+            error("Block $(iBlock) is singular at pivot $(ilocal)")
+        end
+        
         #Permute row ii with row imax:
         aux         = permv[ii]
         permv[ii]   = permv[imax]
@@ -213,15 +222,11 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
             nzval[ss_max]   = aux
         end
         
-        display(ii)
-        L, U        = LUFactors(F)
-        display(norm(L*U-A[permv,:]))
-        
         #Pivot inverse:
-        aii_inv     = 1.0/amax
+        aii_inv     = 1.0/nzval[s_ii]
         
-        t_pivot     += time()-t_ini2
-        t_ini2      = time()
+#         t_pivot     += time()-t_ini2
+#         t_ini2      = time()
         
         #Save l_ji factors:
         for ss=s_ii+1:colptr[ii+1]-1
@@ -231,8 +236,8 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
             auxv[row]   = l_ji
         end
         
-        t_lfacts    += time()-t_ini2
-        t_ini2      = time()
+#         t_lfacts    += time()-t_ini2
+#         t_ini2      = time()
         
         #Loop columns i+1:N with a_ij!=0:
         for tt=u_diag[ii]+1:u_ptr[ii+1]-1 
@@ -249,14 +254,23 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
             
             #Perform row operations in U:
             for ss=u_ss[tt]+1:colptr[jj+1]-1
-                row         = rows[ss]
+                row         = rows[ss]                
+#                 if nzval[ss]-u_ij*auxv[row]==0.0 && nzval[ss]!=0.0 && row<=8
+#                     display("\n")
+#                     display(row)
+#                     display(u_ij)
+#                     display(nzval[ss])
+#                     display(auxv[row])
+#                     display(nzval[ss]-u_ij*auxv[row])
+#                     error("")
+#                 end
                 nzval[ss]   -= u_ij*auxv[row]
             end
             
         end
         
-        t_columns   += time()-t_ini2
-        t_ini2      = time()
+#         t_columns   += time()-t_ini2
+#         t_ini2      = time()
         
         #Erase l_ji factors from auxiliary vector:
         for ss=s_ii+1:colptr[ii+1]-1
@@ -264,10 +278,7 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
             auxv[row]   = 0.0
         end
         
-        L, U        = LUFactors(F)
-        display(norm(L*U-A[permv,:]))
-        
-        t_erase     += time()-t_ini2
+#         t_erase     += time()-t_ini2
         
     end
     
@@ -279,11 +290,11 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
 #     println("t_reduced = ", t_reduced)
     
     #Check pivots:
-    a_diag      = nzval[diagptr]
-    aux         = findfirst(a_diag.==zero(nb))
-    if !isnothing(aux)
-        error("Pivot $(aux) is zero")
-    end
+#     a_diag      = nzval[diagptr]
+#     aux         = findfirst(a_diag.==zero(nb))
+#     if !isnothing(aux)
+#         error("Pivot $(aux) is zero")
+#     end
     
     return
     
@@ -293,21 +304,21 @@ end
 #GET L,U MATRICES (NOT OPTIMIZED):
 
 #Get sparse matrices for L and U factors:
-function LUFactors(F::PILU0Fact{<:Number,<:Integer})
+function LUFactors(F::PILU0Fact{<:Number,<:Integer}; pivot::Int=F.N)
 
-    return LUFactors_rows(F)
+    return LUFactors_rows(F, pivot=pivot)
     
 end
 
-function LUFactors_rows(F::PILU0Fact{<:Number,<:Integer}) 
+function LUFactors_rows(F::PILU0Fact{<:Number,<:Integer}; pivot::Int=F.N) 
 
     iv, jv, sv  = findnz(F.LU)
-    aux         = findall(iv.<=jv)
-    U           = sparse(iv[aux], jv[aux], sv[aux])
-    aux         = findall(iv.==jv)
+    aux         = @. $findall(iv<=jv || jv>pivot)
+    U           = sparse(iv[aux], jv[aux], sv[aux], F.N, F.N)
+    aux         = @. $findall(iv==jv)
     sv[aux]     .= 1.0
-    aux         = findall(iv.>=jv)
-    L           = sparse(iv[aux], jv[aux], sv[aux])
+    aux         = @. $findall(iv==jv || (iv>=jv && jv<=pivot))
+    L           = sparse(iv[aux], jv[aux], sv[aux], F.N, F.N)
     
     return L,U
     
@@ -316,83 +327,13 @@ end
 #---------------------------------------------------------------------------
 #SOLUTION OF LU SYSTEMS:
 
-#Reduce r.h.s., that is, compute L0\b:
-function ReduceRhs(F::PILU0Fact{nb, int}, b::Vector{nb}) where {nb<:Number, int<:Integer}
-
-    colptr  = F.LU.colptr
-    rowval  = F.LU.rowval
-    nzval   = F.LU.nzval
-    diag    = F.diag
-    N       = F.N
-    auxv    = F.aux
-    nSlaves = F.nSlaves
-    bred    = copy(b)
-    
-    @inbounds for jj=1:nSlaves
-        bred_jj         = bred[jj]
-        for ss=diag[jj]+1:colptr[jj+1]-1
-            row         = rowval[ss]
-            bred[row]   -= nzval[ss]*bred_jj
-        end
-    end
-    
-    return bred
-    
-end
-
 #Standard ILU solution U\(L\b)):
 import LinearAlgebra: ldiv!
+
 function ldiv!(x::AbstractVector{nb}, F::PILU0Fact{nb, int}, 
     b::AbstractVector{nb}) where {nb<:Number, int<:Integer}
     
-#     return ldiv_columns!(x, F, b)
     return ldiv_rows!(x, F, b)
-    
-end
-
-function ldiv_columns!(x::AbstractVector{nb}, F::PILU0Fact{nb, int}, 
-    b::AbstractVector{nb}) where {nb<:Number, int<:Integer}
-    
-    colptr  = F.LU.colptr
-    rows    = F.LU.rowval
-    nzval   = F.LU.nzval
-    diag    = F.diag
-    N       = F.N
-    auxv    = F.aux
-    
-    #Solve Ux = L\b. Both r.h.s. and Ux are stored in aux:
-    @mlv auxv           = b
-    @inbounds for jj=1:N
-    
-        #Solve L_jj*(Ux)_j = aux_j:
-        s_jj            = diag[jj]
-        Ux_jj           = auxv[jj]/nzval[s_jj]
-        auxv[jj]        = Ux_jj     #overwrite aux[j] with (Ux)_j
-        
-        #Modify r.h.s. and save in aux:
-        for ss=s_jj+1:colptr[jj+1]-1
-            row         = rows[ss]
-            auxv[row]   -= nzval[ss]*Ux_jj
-        end
-        
-    end
-    
-    #Solve x=U\(Ux). R.h.s. is stored in aux and x is stored in x.
-    @inbounds for jj=N:-1:1
-    
-        #Solve x_j = aux_j:
-        x_jj            = auxv[jj]
-        x[jj]           = x_jj
-        
-        #Modify r.h.s.:
-        for ss=colptr[jj]:diag[jj]-1
-            row         = rows[ss]
-            auxv[row]   -= nzval[ss]*x_jj
-        end
-        
-    end
-    
-    return
     
 end
 
@@ -408,8 +349,8 @@ function ldiv_rows!(x::AbstractVector{nb}, F::PILU0Fact{nb, int},
     
 #     t_ini   = time()
     
-    #Solve Ux = L\b. Both r.h.s. and Ux are stored in aux:
-    @mlv auxv           = b
+    #Solve Ux = L\(Pb). Both r.h.s. and Ux are stored in aux:
+    auxv           .= b[F.p]
     @inbounds for jj=1:N
     
         #Solve L_jj*(Ux)_j = aux_j. Since L_jj=1. (Ux)_j=aux_j
@@ -449,139 +390,4 @@ function ldiv_rows!(x::AbstractVector{nb}, F::PILU0Fact{nb, int},
     
     return
     
-end
-
-#Solve only for master dof, i.e.,
-#   A_red x_red         = b_red
-#is approximated by
-#   L_red U_red x_red   = b_red
-function ldiv_master!(x::AbstractVector{nb}, F::PILU0Fact{nb, int}, 
-    b::AbstractVector{nb}) where {nb<:Number, int<:Integer}
-    
-    colptr  = F.LU.colptr
-    rows    = F.LU.rowval
-    nzval   = F.LU.nzval
-    diag    = F.diag
-    N       = F.N
-    auxv    = F.aux
-    nSlaves = F.nSlaves
-    nMasters= F.nMasters
-    master  = F.master
-    
-    #Solve Ux = L\b. Both r.h.s. and Ux are stored in aux:
-#     @mlv @views auxv[1:nMasters]     = b
-    @inbounds for jj=1:nMasters
-        auxv[jj]        = b[jj]
-    end
-    @inbounds for jj=1:nMasters
-    
-        #Solve L_jj*(Ux)_j = aux_j. Since L_jj=1. (Ux)_j=aux_j
-        Ux_jj           = auxv[jj]
-        
-        #Modify r.h.s. and save in aux:
-        for ss=diag[nSlaves+jj]+1:colptr[nSlaves+jj+1]-1
-            row         = rows[ss]-nSlaves
-            auxv[row]   -= nzval[ss]*Ux_jj
-        end
-        
-    end
-    
-    #Solve x=U\(Ux). R.h.s. is stored in aux and x is stored in x.
-    @inbounds for jj=nMasters:-1:1
-    
-        #Solve x_j = aux_j:
-        s_jj            = diag[nSlaves+jj]
-        x_jj            = auxv[jj]/nzval[s_jj]
-        x[jj]           = x_jj
-        
-        #Modify r.h.s.:
-        for ss=master[nSlaves+jj]:s_jj-1
-            row         = rows[ss]-nSlaves
-            auxv[row]   -= nzval[ss]*x_jj
-        end
-        
-    end
-    
-    return
-
-end
-
-#Once master dof have been solved, compute slave dof. The values of x_master are stored
-#in the slice nSlaves+1:N of x:
-function ldiv_slave!(x::AbstractVector{nb}, F::PILU0Fact{nb, int}, 
-    bred::AbstractVector{nb}) where {nb<:Number, int<:Integer}
-    
-    colptr  = F.LU.colptr
-    rows    = F.LU.rowval
-    nzval   = F.LU.nzval
-    diag    = F.diag
-    N       = F.N
-    auxv    = F.aux
-    nSlaves = F.nSlaves
-    nMasters= F.nMasters
-    master  = F.master
-    
-    #Compute r.h.s. of slave dof:
-    @mlv auxv       = bred
-    @inbounds for jj=N:-1:nSlaves+1, ss=colptr[jj]:master[jj]-1
-        row         = rows[ss]
-        auxv[row]   -= nzval[ss]*x[jj]
-    end
-    
-    #Solve Ux = aux:
-    @inbounds for jj=nSlaves:-1:1
-    
-        #Solve x_j = aux_j:
-        s_jj            = diag[jj]
-        x_jj            = auxv[jj]/nzval[s_jj]
-        x[jj]           = x_jj
-        
-        #Modify r.h.s.:
-        for ss=colptr[jj]:s_jj-1
-            row         = rows[ss]
-            auxv[row]   -= nzval[ss]*x_jj
-        end
-        
-    end
-    
-    return
-
-end
-
-#If the error "x" is measured by a weighted L1 norm of the form
-#   ||x|| = sum_s a_s |x_s| + sum_m a_m |x_m|, with a_i>0,
-#after reducing the number of d.o.f. we have to express this norm in terms of |x_m| only.
-#For that purpose, we assume that the slaves dof are solved exactly, that is, given the master
-#dofs u_m,
-#   A_ss u_s + A_sm u_m = b_s
-#is satisfied exactly. Since
-#   A_ss u^ex_s + A_sm u^ex_m = b_s
-#we have
-#   A_ss x_s + A_sm x_m = 0_s
-#The latter is approximated by
-#   x_s     = - D_ss^(-1) A_sm x_m,
-#with D_ss = diag(A_ss)
-#If M_ss and M_mm are diagonal matrices with the weights a_s and a_m, then
-#   M_ss x_s    = - M_ss D_ss^(-1) A_sm M_mm^(-1) M_mm x_m,
-#Hence,
-#   |M_ss x_s|      <= |M_ss D_ss^(-1) A_sm M_mm^(-1)| |M_mm x_m|
-#   sum_s a_s |x_s| <= |M_ss D_ss^(-1) A_sm M_mm^(-1)| sum_m a_m |x_m|
-#where |·| is the L1 norm. So, we have to compute the norm of Ahat_sm = M_ss D_ss^(-1) A_sm M_mm^(-1). 
-#Note that 
-#   (Ahat_sm)_ij    = (a_s)_i / (A_ss)_ii * (A_sm)_ij / (a_m)_j
-#and
-#   |Ahat_sm|       = max_j sum_i |(Ahat_sm)_ij|
-#Then
-#   ||x||           = sum_s a_s |x_s| + sum_m a_m |x_m| <= (|Ahat_sm|+1) sum_m a_m |x_m|
-#Here we compute the factor |Ahat_sm|+1:
-function L1Norm_CorrFactor(F::PILU0Fact{nb, int}, normv::Vector{nb}) where {nb<:Number, int<:Integer}
-
-    error("Unfinished")
-    
-    a_s                 = normv[1:F.nSlaves]
-    a_m                 = normv[F.nSlaves+1:F.N]
-
-    #Scaling vectors:
-#     row_scal            = 
-
 end

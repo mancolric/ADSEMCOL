@@ -24,6 +24,7 @@ include("../FEMFunctions/FEMFunctions.jl") #this includes basic
 include("../AuxiliaryFunctions/ODESolvers.jl")
 include("../AuxiliaryFunctions/NonlinearSolvers.jl")
 include("../AuxiliaryFunctions/SCILU0.jl")
+include("../AuxiliaryFunctions/PILU0.jl")
 using Format
 using CuthillMcKee
 
@@ -87,7 +88,7 @@ mutable struct LS_BlockJacobi <: LinearSystems
     
 end
 
-#ILU0 factorization of row-dominant terms:
+#ILU0 factorization:
 mutable struct LS_ILU0 <: LinearSystems
 
     A                   ::SparseMatrixCSC{Float64,Int}  #Original matrix
@@ -101,6 +102,21 @@ mutable struct LS_ILU0 <: LinearSystems
     #nMaster, nSlaves, etc is in Pl
     
     LS_ILU0()           = new()
+    
+end
+
+#PILU0 factorization. Same as ILU0, but rows permutations are allowed inside the blocks
+mutable struct LS_PILU0 <: LinearSystems
+
+    A                   ::SparseMatrixCSC{Float64,Int}  #Original matrix
+    APP                 ::SparseMatrixCSC{Float64,Int}  #Permuted matrix
+    p                   ::Vector{Int}
+    pinv                ::Vector{Int}
+    ssPP_ss             ::Vector{Int}                   #Vector to compute APP quickly
+    Pl                  ::PILU0Fact{Float64, Int}      #ILU0 factorization of approximate Jacobian
+    scaleP              ::Vector{Float64}               #Vector to scale solution with NFactors
+    
+    LS_PILU0()           = new()
     
 end
 

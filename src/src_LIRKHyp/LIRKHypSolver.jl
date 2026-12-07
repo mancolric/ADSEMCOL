@@ -266,6 +266,13 @@ function LIRKHyp_InitialCondition!(solver::SolverData;
         solver.Jm_ilocal        = imat[:]
         solver.Jm_jlocal        = jmat[:]
         solver.Jm_localterms    = solver.fes.DofPerElem^2
+    elseif uppercase(solver.LSType)=="PILU0"
+        solver.JPatt            = "Complete"
+        solver.KrylovApprox     = false
+        imat, jmat              = ndgrid(1:solver.fes.DofPerElem, 1:solver.fes.DofPerElem)
+        solver.Jm_ilocal        = imat[:]
+        solver.Jm_jlocal        = jmat[:]
+        solver.Jm_localterms    = solver.fes.DofPerElem^2
     elseif uppercase(solver.LSType)=="ILU0_GMRES"
         solver.JPatt            = "Complete"
         solver.KrylovApprox     = false
