@@ -904,7 +904,7 @@ function LS_precxvector(LS::LS_PILU0, x::GenVector)
     Px              = x[LS.p]
     LUPx            = L*(U*Px)
     y               = 0.0*x
-    y[F.p]          = LUPx      #Apply PILU0 permutation
+    y[LS.Pl.p]      = LUPx      #Apply PILU0 permutation
     y[LS.p]         = y         #Apply RCM ordering
     return y
     
