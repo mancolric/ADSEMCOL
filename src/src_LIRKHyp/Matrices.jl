@@ -676,10 +676,11 @@ function LS_solve!(LS::LS_SCILU0_GMRES, u::GenVector{Float64}, b::GenVector{Floa
     end
 #     println(nIter)
 #     println(time()-t_start)
+#     figure()
 #     semilogy(solver_output[2].gnorms, marker="+")
 #     println("t_mult=", t_mult)
 #     println("t_ldiv=", t_ldiv)
-    
+
     return flag, nIter, etaA
     
 end
