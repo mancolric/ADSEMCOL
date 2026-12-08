@@ -1,5 +1,10 @@
 include("basic.jl")
 
+#Stable QR factorizations. Based on
+#   Daniel, J.W., Gragg, W.B., Kaufman, L., Stewart, G.W., 1976. 
+#   Reorthogonalization and stable algorithms for updating the Gram-Schmidt QR factorization. 
+#   Math. Comp. 30, 772–795. https://doi.org/10.1090/S0025-5718-1976-0431641-8
+
 function GramSchmidt(Q::AbstractMatrix{T}, v::AbstractVector{T};
     RelTol::Float64=1e-6, AbsTol::Float64=1e-8, MaxIter::Int=5) where T<:Number
     
@@ -60,7 +65,8 @@ function GramSchmidt!(Q::AbstractMatrix{T}, v::AbstractVector{T},
 end
 
 #Update QR factorization in-place. Note: The last columns of Q and R are to be 
-#disregarded.
+#disregarded and modified in-place by their new values. I.e., Q and R must provide
+#space for the new values.
 function QR_AddColumn!(Q::AbstractMatrix{T}, R::AbstractMatrix{T}, v::AbstractVector{T}, 
     pos::Int; RelTol::Float64=1e-6, AbsTol::Float64=1e-8, MaxIter::Int=5) where T<:Number
     
@@ -139,7 +145,7 @@ function QR_DeleteColumn!(Q::AbstractMatrix{T}, R::AbstractMatrix{T}, pos::Int) 
     
     #Apply operations on rows of R and cols of Q:
     aux1v       = zeros(m)
-    for ii=pos:n-1  #create zeros below (ii,ii), i.e., in (ii+1,ii)
+    @inbounds for ii=pos:n-1  #create zeros below (ii,ii), i.e., in (ii+1,ii)
         
         #Compute coefficients:
         eta     = sqrt(R[ii,ii]*R[ii,ii] + R[ii+1,ii]*R[ii+1,ii])
@@ -172,5 +178,34 @@ function QR_DeleteColumn!(Q::AbstractMatrix{T}, R::AbstractMatrix{T}, pos::Int) 
     BLAS.scal!(0.0, view(Q,:,n))
     
     return
+    
+end
+
+#Compute x=(QR)\b:
+function QR_ldiv!(x::AbstractVector{T}, Q::AbstractMatrix{T}, R::AbstractMatrix{T},
+    b::AbstractVector{T}) where T<:Number
+    
+    #Check dimensions:
+    m,n         = size(Q)
+    if length(b)!=m
+        error("Q is of size $(m)x$(n) and b is of length $(length(b))")
+    elseif length(x)!=n
+        error("Q is of size $(m)x$(n) and x is of length $(length(x))")
+    elseif size(R,1)!=n || size(R,2)!=n
+        error("Q is of size $(m)x$(n) and R is of size $(size(R,1))x$(size(R,2))")
+    end
+    
+    #Overwrite x with Q^T b:
+    BLAS.gemv!('T', 1.0, Q, b, 0.0, x)
+    
+    #Solve Rx = Q^T b recursively:
+    @inbounds for jj=n:-1:1
+        #Compute x_ii:
+        x[jj]       /= R[jj,jj]
+        #Modify rhs:
+        for ii=1:jj-1
+            x[ii]   -= R[ii,jj]*x[jj]
+        end
+    end
     
 end
