@@ -149,16 +149,24 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
     
     t_start         = time()
     
+    #PROFILE:
+    t_startup       = 0.0
+    t_residual      = 0.0
+    t_SVD           = 0.0
+    t_Matrices      = 0.0
+    
     #Initialize variables:
     Nx              = size(x0,1)
     Iter2Restart    = Restart
     ch              = NLS_ConvHistory()
     
     #Iteration 0:
+    t_ini           = time()
     xn              = copy(x0)
     gn              = zeros(Nx)
     FunFlag         = fun!(xn, gn)
     pn              = @mlv -gn         #Tentative Delta x
+    t_residual      += time()-t_ini
     
     #Compute norms:
     xnorm           = NormFun(xn)
@@ -187,9 +195,11 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
     end
     
     #Initialize matrices X (contain Deltax's) and G (contain Deltag's):
+    t_ini           = time()
     Xm              = zeros(Nx, memory)
     Gm              = zeros(Nx, memory)
     XGcols          = 0
+    t_startup       += time()-t_ini
     
     #NOTE: At the end of each iteration k, the variables xn, fn, gn, pn, the corresponding norms
     #X and G have been computed.
@@ -223,6 +233,7 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
         Iter2Restart    -= 1
         
         #Find next x:
+        t_ini           = time()
         @mlv xnp1       = xn + pn   
         @mlv gnp1       = gn        #Initial condition for gnp1:
         FunFlag         = fun!(xnp1, gnp1)
@@ -231,11 +242,13 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
             ch.flag     = -1
             break
         end
+        t_residual      += time()-t_ini
         #(Line search should be done here)
         
 #         println("Funcion: ", time()-t_start)
             
         #Update matrices X and F:
+        t_ini           = time()
         if Iter2Restart==0 || memory==0
         
             #Reset X ans F:
@@ -268,6 +281,7 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
             XGcols          = min(memory, XGcols+1)
             
         end
+        t_Matrices      += time()-t_ini
         
 #         println("XG: ", time()-t_start)
         
@@ -281,8 +295,11 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
         #   gamma       = (X^T G)^{-1} X^T g^n  [type-I]
         #   gamma       = (G^T G)^{-1} G^T g^n  [type-II]
         if UpdateType==1
+            t_ini               = time()
             Cm_SVD              = svd(transpose(view(Xm,:,1:XGcols))*view(Gm,:,1:XGcols)) #TODO: Optimize Xm^T*Gm
+            t_SVD               += time()-t_ini
             Sinv                = Cm_SVD.S
+            t_ini               = time()
             deg_bool            = Sinv.<sigma_min
             Sinv[deg_bool]      .= 0.0
             Sinv[.!deg_bool]    .= 1.0./Sinv[.!deg_bool]
@@ -291,9 +308,13 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
             BLAS.gemv!('N', -1.0, view(Xm,:,1:XGcols), gammav, 1.0, pn)
             BLAS.gemv!('N', 1.0, view(Gm,:,1:XGcols), gammav, 1.0, pn)
             nSigma              = sum(.!deg_bool)
+            t_Matrices      += time()-t_ini
         elseif UpdateType==2
+            t_ini               = time()
             Gm_SVD              = svd(view(Gm,:,1:XGcols))
+            t_SVD               += time()-t_ini
             Sinv                = Gm_SVD.S
+            t_ini               = time()
             deg_bool            = Sinv.<sigma_min
             Sinv[deg_bool]      .= 0.0
             Sinv[.!deg_bool]    .= 1.0./Sinv[.!deg_bool]
@@ -302,9 +323,7 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
             BLAS.gemv!('N', -1.0, view(Xm,:,1:XGcols), gammav, 1.0, pn)
             BLAS.gemv!('N', 1.0, view(Gm,:,1:XGcols), gammav, 1.0, pn)
             nSigma              = sum(.!deg_bool)
-#             @warn "Debug"
-#             gammav              = Gm\gn
-#             nSigma              = length(gammav)
+            t_Matrices      += time()-t_ini
         else
             error("UpdateType must be 1 or 2. Current value is $(UpdateType).")
         end
@@ -315,13 +334,13 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
         gnorm           = NormFun(gn)
         _NLS_ch_update!()
         
-#         println("p: ", time()-t_start)
-        
-#         if mod(ch.nIter,5)==0
-#             semilogy(abs.(gn))
-#         end
-        
     end
+    
+    #PROFILE:
+    display(t_startup)
+    display(t_residual)
+    display(t_SVD)
+    display(t_Matrices)
     
     _NLS_Display()
     
@@ -518,6 +537,8 @@ function NLS_gmres(fun!::FW_NLS, x0::GenVector{Float64};
         t_ini               = time()
         Gm_SVD              = svd(view(Gm,:,1:XGcols))
         Sinv                = Gm_SVD.S
+        t_SVD               += time()-t_ini
+        t_ini               = time()
         deg_bool            = Sinv.<sigma_min
         Sinv[deg_bool]      .= 0.0
         Sinv[.!deg_bool]    .= 1.0./Sinv[.!deg_bool]
@@ -526,7 +547,7 @@ function NLS_gmres(fun!::FW_NLS, x0::GenVector{Float64};
         BLAS.axpby!(1.0, pn, 1.0, xn)
         BLAS.gemv!('N', -1.0, view(Gm,:,1:XGcols), gammav, 1.0, gn)
         nSigma              = sum(.!deg_bool)
-        t_SVD           += time()-t_ini
+        t_Matrices          += time()-t_ini
         
         #Update norms:
         xnorm           = NormFun(xn)
@@ -535,6 +556,12 @@ function NLS_gmres(fun!::FW_NLS, x0::GenVector{Float64};
         _NLS_ch_update!()
         
     end
+    
+    #PROFILE:
+#     display(t_startup)
+#     display(t_residual)
+#     display(t_SVD)
+#     display(t_Matrices)
     
     _NLS_Display()
     
