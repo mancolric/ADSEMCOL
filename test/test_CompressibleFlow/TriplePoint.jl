@@ -211,8 +211,6 @@ function TriplePoint(hp0::Float64, FesOrder::Int;
         PlotSol()
         SaveSol()
         
-        display(solver.TolA_min)
-        
     end
     
     #Save results:
