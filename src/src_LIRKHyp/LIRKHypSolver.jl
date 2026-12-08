@@ -1147,7 +1147,7 @@ function AdaptMesh!(solver::SolverData,
             #then overwritten in the solver.MeshFile:
             #previous ratio 2.7
 #             run(pipeline(`bamg -AbsError -NoRescaling -NbJacobi 3 -NbSmooth 5 -ratio 2.7 -nbv $(1000000) -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`, 
-            run(pipeline(`bamg -KeepBackVertices -ratio 2.7 -nbv 1000000 -hmin 1e-9 -hmax 1e9 -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`, 
+            run(pipeline(`bamg -KeepBackVertices -ratio 2.7 -nbv 1000000 -hmin 1e-9 -hmax 1e9 -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`,
                 stdout="$(@__DIR__)/../../temp/BamgSC$(solver.SC).out", 
                 stderr="$(@__DIR__)/../../temp/BamgSC$(solver.SC).err"))  
             mv(string(MeshFileDb,".new"), MeshFileDb, force=true)
@@ -1268,7 +1268,7 @@ function AdaptMesh!(solver::SolverData,
                 ", TolS_max=", sprintf1("%.2e", TolS_max),
                 "\n")
             
-            if false && solver.t+solver.Deltat>5e-4
+            if false
             
                 @warn "Plotting solution"
                 fig     = PyPlotFigure(w=8.5, h=8.5, top=0.0, bottom=0.0, left=0.0, right=0.0)
@@ -1276,11 +1276,8 @@ function AdaptMesh!(solver::SolverData,
                 #Plot solution
                 PlotContour(solver, solver.model, "rho", delta=1e-5)
                 PlotMesh!(solver.mesh, color="k")
-                xlim(0.0, 0.025)
-                ylim(0.0, 0.025)
-                savefig(string(SaveDir(), "Remap_$(AMA_iters).png"), pad_inches=0, dpi=800)
                 
-                close(fig)
+#                 error("")
                 
             end
             
