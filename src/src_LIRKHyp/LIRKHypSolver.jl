@@ -154,7 +154,7 @@ end
 #   -2: linear solver for embedded RK failed
 #   -(2+i): AMA failed with flag=`-i 
 function LIRKHyp_InitialCondition!(solver::SolverData; 
-    AMA_RefineFactor::Float64=0.5, DEq_MaxIter::Int=10)
+    AMA_RefineFactor::Float64=0.5, DEq_MaxIter::Int=10, hmax::Float64=1e9)
 
     t_start     = time()
     
@@ -203,7 +203,7 @@ function LIRKHyp_InitialCondition!(solver::SolverData;
     elseif MeshFileExtension=="geo"
         #Generate db file:
         cp(solver.MeshFile, MeshFileGeo, force=true)
-        run(pipeline(`bamg -AbsError -NoRescaling -NbJacobi 3 -NbSmooth 5 -hmax 1e9 -hmin 1e-9 -ratio 0 -nbv 1000000 -v 0 -g $(MeshFileGeo) -o $(MeshFileDb)`, 
+        run(pipeline(`bamg -AbsError -NoRescaling -NbJacobi 3 -NbSmooth 5 -hmax $(hmax) -hmin 1e-9 -ratio 0 -nbv 1000000 -v 0 -g $(MeshFileGeo) -o $(MeshFileDb)`, 
             stdout="$(@__DIR__)/../../temp/BamgSC$(solver.SC).out", stderr="$(@__DIR__)/../../temp/BamgSC$(solver.SC).err"))
     else
         error("Unknown mesh file extension $(MeshFileExtension)")
@@ -368,7 +368,8 @@ function LIRKHyp_InitialCondition!(solver::SolverData;
     
     #Adapt mesh if necessary:
     AMA_flag, AMA_iters = AdaptMesh!(solver, solver.u0fun, solver.TolS_min, solver.SfS*solver.TolS_max,
-                            AMA_RefineFactor=AMA_RefineFactor, DEq_MaxIter=DEq_MaxIter)
+                            AMA_RefineFactor=AMA_RefineFactor, DEq_MaxIter=DEq_MaxIter, 
+                            hmax=hmax)
     if AMA_flag<0
         printstyled("AMA algorithm failed. Aborting\n", 
                         color=:magenta)
@@ -998,8 +999,8 @@ end
 #   -4: Failed to interpolate initial condition because of search--locate
 function AdaptMesh!(solver::SolverData, 
     u0::FunType, TolS_min::Float64, TolS_max::Float64;
-    AMA_CoarseFactor::Float64=5.0, AMA_RefineFactor::Float64=0.9, DEq_MaxIter::Int=0) where FunType<:Union{FW11, 
-    Tuple{Vector{<:GenVector{Float64}}, TrFES}}
+    AMA_CoarseFactor::Float64=5.0, AMA_RefineFactor::Float64=0.9, DEq_MaxIter::Int=0, 
+    hmax::Float64=1e9) where FunType<:Union{FW11, Tuple{Vector{<:GenVector{Float64}}, TrFES}}
     
     t_ini           = time()
     
@@ -1147,7 +1148,7 @@ function AdaptMesh!(solver::SolverData,
             #then overwritten in the solver.MeshFile:
             #previous ratio 2.7
 #             run(pipeline(`bamg -AbsError -NoRescaling -NbJacobi 3 -NbSmooth 5 -ratio 2.7 -nbv $(1000000) -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`, 
-            run(pipeline(`bamg -KeepBackVertices -ratio 2.7 -nbv 1000000 -hmin 1e-9 -hmax 1e9 -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`,
+            run(pipeline(`bamg -KeepBackVertices -ratio 2.7 -nbv 1000000 -hmin 1e-9 -hmax $(hmax) -v 0 -M $(MetricFile) -b $(MeshFileDb) -o $(MeshFileDb).new`,
                 stdout="$(@__DIR__)/../../temp/BamgSC$(solver.SC).out", 
                 stderr="$(@__DIR__)/../../temp/BamgSC$(solver.SC).err"))  
             mv(string(MeshFileDb,".new"), MeshFileDb, force=true)
