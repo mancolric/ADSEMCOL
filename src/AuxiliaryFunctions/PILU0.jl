@@ -166,6 +166,7 @@ function PILU0_rows!(ILU::PILU0Fact{nb,int}, A::SparseMatrixCSC{nb,int}) where {
     u_ss            = ILU.u_ss
     u_diag          = ILU.u_diag
     permv           = ILU.p
+    permv           .= Vector{Int}(1:N)
     nBlocks         = ILU.nBlocks
     BlockSize       = ILU.BlockSize
     
