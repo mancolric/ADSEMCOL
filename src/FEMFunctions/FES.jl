@@ -753,13 +753,13 @@ function plotNodes(sfun::Function, uv::GenVector{Float64}, fes::TrPBSpace;
     
 end
 
-function PlotContour(uv::GenVector{Float64}, fes::TrPSpace;
+function PlotContour(uv::GenVector{Float64}, fes::Union{TrPSpace, TrPBSpace};
     cmap::String="jet", symmetry::String="none",
     zv::Vector{Float64}=linspace(minimum(uv)-1e-5,maximum(uv)+1e-5,100),
     elems::AbstractVector{Int}=1:fes.mesh.nElems, 
     nSubtriangles::Int=fes.order, PlotBubbles::Bool=false)
     
-    #I do not know why this does not work:
+    #Do not plot bubbles:
     if typeof(fes)==TrPBSpace && !PlotBubbles
         return PlotContour(view(uv,1:fes.PSpace.nDof), fes.PSpace, cmap=cmap, symmetry=symmetry,
             zv=zv, elems=elems, nSubtriangles=nSubtriangles)
@@ -867,6 +867,7 @@ function PlotContour(uv::GenVector{Float64}, fes::TrPBSpace;
 end
 =#
 
+#=
 function PlotContour(uv::GenVector{Float64}, fes::TrPBSpace;
     cmap::String="jet", symmetry::String="none", 
     zv::Vector{Float64}=linspace(   minimum(view(uv,1:fes.PSpace.nDof))-1e-5, 
@@ -878,6 +879,7 @@ function PlotContour(uv::GenVector{Float64}, fes::TrPBSpace;
         zv=zv, elems=elems, nSubtriangles=nSubtriangles)
     
 end
+=#
 
 function Plot3D(uv::GenVector{Float64}, fes::TrPSpace;
     cmap::String="jet",
