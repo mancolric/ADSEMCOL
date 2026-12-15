@@ -64,7 +64,8 @@ end
 
 function PlotContour(solver::Union{SolverDataSave, SolverData}, model::ConstModels,
     vble::String; cmap::String="jet", symmetry::String="none", 
-    z1::Float64=NaN, z2::Float64=NaN, Nz::Int=100, delta::Float64=1e-10)
+    z1::Float64=NaN, z2::Float64=NaN, Nz::Int=100, delta::Float64=1e-10, 
+    nSubtriangles::Int=solver.fes.order)
     
     uNodes      = SolutionAtNodes(solver.u, solver.fes)
     NC          = solver.fes.PSpace.NodesCoords
@@ -80,7 +81,7 @@ function PlotContour(solver::Union{SolverDataSave, SolverData}, model::ConstMode
         z2      = maximum(v_plot)+delta
     end
     PlotContour(v_plot, solver.fes.PSpace, cmap=cmap, symmetry=symmetry, 
-        zv=linspace(z1,z2,Nz))
+        zv=linspace(z1,z2,Nz), nSubtriangles=nSubtriangles)
     
     return v_plot
     
