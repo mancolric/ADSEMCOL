@@ -27,6 +27,10 @@ macro mlv(ex)
     
 end
 
+#Set options for PyPlot:
+rc("text", usetex=true)
+rc("text.latex", preamble="\\usepackage{amsmath}")
+
 #=
 To profile, use
     using Profile

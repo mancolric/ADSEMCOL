@@ -74,6 +74,10 @@ function PlotContour(solver::Union{SolverDataSave, SolverData}, model::ConstMode
                     Vector{<:AMF64}(xm), 
                     Vector{<:AMF64}(uNodes), 
                     [vble])[1][1][:] #First component of [vble], first index
+    if isnan(z1) && isnan(z2)
+        return PlotContour(v_plot, solver.fes.PSpace, cmap=cmap, symmetry=symmetry, 
+            delta=delta, Nz=Nz, nSubtriangles=nSubtriangles)
+    end
     if isnan(z1)
         z1      = minimum(v_plot)-delta
     end
@@ -82,7 +86,7 @@ function PlotContour(solver::Union{SolverDataSave, SolverData}, model::ConstMode
     end
     PlotContour(v_plot, solver.fes.PSpace, cmap=cmap, symmetry=symmetry, 
         zv=linspace(z1,z2,Nz), nSubtriangles=nSubtriangles)
-
+        
     return v_plot
     
 end

@@ -759,6 +759,8 @@ function PlotContour(uv::GenVector{Float64}, fes::Union{TrPSpace, TrPBSpace};
     elems::AbstractVector{Int}=1:fes.mesh.nElems, 
     nSubtriangles::Int=fes.order, PlotBubbles::Bool=false)
     
+    @warn "Deprecated. Use delta and Nz parameters instead of zv"
+    
     #Do not plot bubbles:
     if typeof(fes)==TrPBSpace && !PlotBubbles
         return PlotContour(view(uv,1:fes.PSpace.nDof), fes.PSpace, cmap=cmap, symmetry=symmetry,
@@ -820,6 +822,91 @@ function PlotContour(uv::GenVector{Float64}, fes::Union{TrPSpace, TrPBSpace};
     EC1             = reshape(transpose(ElemsCoords1),:)
     EC2             = reshape(transpose(ElemsCoords2),:)
     usol            = reshape(transpose(uEC),:)
+    maskv           = zeros(Bool, nElems*nSubtriangles^2)
+    tricontourf(EC1, EC2, usol, zv, triangles=trianglesm.-1, 
+        mask=maskv, cmap=cmap)
+    if symmetry=="x" || symmetry=="xy"
+        tricontourf(-EC1, EC2, usol, zv, triangles=trianglesm.-1, cmap=cmap)
+    end
+    if symmetry=="y" || symmetry=="xy"
+        tricontourf(EC1, -EC2, usol, zv, triangles=trianglesm.-1, cmap=cmap)
+    end
+    if symmetry=="xy"
+        tricontourf(-EC1, -EC2, usol, zv, triangles=trianglesm.-1, cmap=cmap)
+    end    
+        
+    return usol
+    
+end
+
+function PlotContour(uv::GenVector{Float64}, fes::Union{TrPSpace, TrPBSpace};
+    cmap::String="jet", symmetry::String="none",
+    delta::Float64=1e-5, Nz::Int=500, 
+    elems::AbstractVector{Int}=1:fes.mesh.nElems, 
+    nSubtriangles::Int=fes.order, PlotBubbles::Bool=false)
+    
+    #Do not plot bubbles:
+    if typeof(fes)==TrPBSpace && !PlotBubbles
+        return PlotContour(view(uv,1:fes.PSpace.nDof), fes.PSpace, cmap=cmap, symmetry=symmetry,
+            delta=delta, Nz=Nz, elems=elems, nSubtriangles=nSubtriangles)
+    end
+    
+    mesh                = fes.mesh
+    nElems              = length(elems)
+    elems_bool          = zeros(Bool, mesh.nElems)
+    elems_bool[elems]   .= true
+    
+    #Interpolate solution onto equispaced mesh:
+    xim             = TrElem_EquiNodes_sorted(nSubtriangles)
+    xm              = view(mesh.ElemsCoords, elems, 1:2:2*mesh.NodesPerElem-1)
+    ym              = view(mesh.ElemsCoords, elems, 2:2:2*mesh.NodesPerElem)
+    Nm              = NCompute(mesh, xim)
+    ElemsCoords1    = xm*transpose(Nm)
+    ElemsCoords2    = ym*transpose(Nm)
+    uEC             = SolutionCompute(uv, fes, xim, elems=elems_bool)
+    ElemsDof        = zeros(Int, nElems, fes.DofPerElem)
+    for ii=1:nElems, jj=1:fes.DofPerElem
+        ElemsDof[ii,jj]     = (ii-1)*fes.DofPerElem + jj
+    end
+    
+    #Function that assigns a number to each (i,j) node in the triangle:
+    kfun(i,j)       = div((j-1)*j,2)+i
+    
+    #Local dof for each reference subtriangle:
+    LocalDof            = zeros(Int, nSubtriangles^2, 3)
+    #Upside triangles:
+    kk                  = 0
+    for jj=1:nSubtriangles, ii=1:jj
+        kk              +=1 
+        LocalDof[kk,1]  = kfun(ii,jj)
+        LocalDof[kk,2]  = kfun(ii,jj+1)
+        LocalDof[kk,3]  = kfun(ii+1,jj+1)
+    end
+    #Downside triangles:
+    for jj=1:nSubtriangles, ii=1:jj-1
+        kk              += 1
+        LocalDof[kk,1]  = kfun(ii,jj)
+        LocalDof[kk,2]  = kfun(ii+1,jj+1)
+        LocalDof[kk,3]  = kfun(ii+1,jj)
+    end
+    LocalDofs           = kfun(nSubtriangles+1, nSubtriangles+1)
+    
+    #For each triangle, we have nSubtriangles^2 subtriangles:
+    trianglesm      = zeros(Int, nElems*nSubtriangles^2, 3)
+    iTr             = 0
+    for iElem=1:nElems, iSubTr=1:nSubtriangles^2
+        iTr                 += 1
+        aux                 = (iElem-1)*LocalDofs
+        trianglesm[iTr,1]   = LocalDof[iSubTr,1]+aux
+        trianglesm[iTr,2]   = LocalDof[iSubTr,2]+aux
+        trianglesm[iTr,3]   = LocalDof[iSubTr,3]+aux
+    end
+    
+    #Plot:
+    EC1             = reshape(transpose(ElemsCoords1),:)
+    EC2             = reshape(transpose(ElemsCoords2),:)
+    usol            = reshape(transpose(uEC),:)
+    zv              = linspace(minimum(usol), maximum(usol), Nz)
     maskv           = zeros(Bool, nElems*nSubtriangles^2)
     tricontourf(EC1, EC2, usol, zv, triangles=trianglesm.-1, 
         mask=maskv, cmap=cmap)
