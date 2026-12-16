@@ -82,7 +82,7 @@ function PlotContour(solver::Union{SolverDataSave, SolverData}, model::ConstMode
     end
     PlotContour(v_plot, solver.fes.PSpace, cmap=cmap, symmetry=symmetry, 
         zv=linspace(z1,z2,Nz), nSubtriangles=nSubtriangles)
-    
+
     return v_plot
     
 end
