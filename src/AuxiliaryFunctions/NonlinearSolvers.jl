@@ -280,8 +280,8 @@ function Anderson(fun!::FW_NLS, x0::GenVector{Float64};
             @mlv Xm[:,1]    = xnp1-xn
             
             #Normalize new columns:
-#             Deltag_norm_inv     = 1.0/(NormFun(view(Gm,:,1))+1e-14)
-            Deltag_norm_inv     = 1.0/(norm(view(Gm,:,1),1)+1e-32)
+            Deltag_norm_inv     = 1.0/(norm(view(Gm,:,1))+1e-14)
+#             Deltag_norm_inv     = 1.0/(norm(view(Gm,:,1),1)+1e-32)
 #             Deltag_norm_inv     = 1.0
             BLAS.scal!(Deltag_norm_inv, view(Gm,:,1))
             BLAS.scal!(Deltag_norm_inv, view(Xm,:,1))
@@ -497,7 +497,8 @@ function AndersonII(fun!::FW_NLS, x0::GenVector{Float64};
             #New columns:
             @mlv Gm[:,1]    = gnp1-gn
             @mlv Xm[:,1]    = xnp1-xn
-            Deltag_norm_inv = 1.0/(norm(view(Gm,:,1),1)+1e-32)
+            Deltag_norm_inv = 1.0/(norm(view(Gm,:,1))+1e-14)
+#             Deltag_norm_inv = 1.0/(norm(view(Gm,:,1),1)+1e-32)
             BLAS.scal!(Deltag_norm_inv, view(Gm,:,1))
             BLAS.scal!(Deltag_norm_inv, view(Xm,:,1))
 
