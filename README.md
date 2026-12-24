@@ -36,6 +36,8 @@ M. Colera, V. Dolejší, 2025: [An adaptive spectral element method for systems 
 
 M. Colera, V. Dolejší, 2025: ADSEMCOL - Adaptive Spectral Element Method for Systems of Conservation Laws, [https://github.com/mancolric/ADSEMCOL/](https://github.com/mancolric/ADSEMCOL/).
 
+See [CITATION.bib](CITATION.bib).
+
 ### Installation
 
 Requires (i) [Julia](https://julialang.org/) language, and (ii) BAMG mesh generator, which is available via [Rheolef](https://membres-ljk.imag.fr/Pierre.Saramito/rheolef/html/binaries_page.html) (recommended for Linux and MacOS) and [FreeFem](https://freefem.org/) (recommended for Windows). 
