@@ -4,6 +4,7 @@ ADSEMCOL (Adaptive Spectral Element Method for Systems of Conservation Laws) is 
 - Continuous finite elements up to degree 10
 - Anisotropic h-adaptation
 - Adaptive, 3rd order, linearly implicit Runge--Kutta time stepping
+- Adaptive implicit Runge--Kutta time stepping up to order 5
 
 Currently solves:
 - Nonlinear scalar convection--diffusion problems
