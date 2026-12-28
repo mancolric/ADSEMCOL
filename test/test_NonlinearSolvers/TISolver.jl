@@ -12,7 +12,7 @@ function Steady_State_Solve!(solver::SolverData;
     fres                    = zeros(solver.nVars*solver.fes.nDof)
     t_ini                   = time()
     println("Computing Jacobian")
-    flag, Deltat_CFL        = RhsFun!(solver, 0.0, solver.uv , true, fres, solver.Jm)
+    flag, Deltat_CFL        = Rhs!(solver, 0.0, solver.uv , true, fres, solver.Jm)
     solver.tJm              += time()-t_ini
     printstyled("Jacobian computed in ", time()-t_ini, " seconds, nnz=",
                 solver.Jm.colptr[solver.Jm.n+1], " \n", color=:cyan)
@@ -22,7 +22,7 @@ function Steady_State_Solve!(solver::SolverData;
     #exact semi-discrete solution.
     fRef                    = zeros(solver.nVars*solver.fes.nDof)
     if ~any(isnan.(uv_exact))
-        flag,               = RhsFun!(solver, 0.0, uv_exact , false, fRef, solver.Jm)
+        flag,               = Rhs!(solver, 0.0, uv_exact , false, fRef, solver.Jm)
     end
     
     #Setting up linear system matrix A=J(u0)
@@ -43,7 +43,7 @@ function Steady_State_Solve!(solver::SolverData;
     function LQNResidual!(u_hat::Vector{Float64}, gres::Vector{Float64})
 
         #f(u_g)=0, u=u_g:
-        flag, Deltat_CFL        = RhsFun!(solver, 0.0, u_hat , false, fres, solver.Jm)
+        flag, Deltat_CFL        = Rhs!(solver, 0.0, u_hat , false, fres, solver.Jm)
         if flag<=0
             return -1
         end
@@ -73,7 +73,7 @@ function Steady_State_Solve!(solver::SolverData;
     function UpdatedLQNResidual!(u_hat::Vector{Float64}, gres::Vector{Float64})
 
         #f(u_g)=0, u=u_g:
-        flag, Deltat_CFL        = RhsFun!(solver, 0.0, u_hat, ItersToUpdate==0, fres, solver.Jm)
+        flag, Deltat_CFL        = Rhs!(solver, 0.0, u_hat, ItersToUpdate==0, fres, solver.Jm)
         if flag<=0
             return -1
         end
@@ -81,8 +81,7 @@ function Steady_State_Solve!(solver::SolverData;
         
         #Set up linear system:
         if ItersToUpdate==0
-            BLAS.axpby!(1.0/lambda, solver.Jm.nzval, 0.0, solver.Am.nzval)
-            BLAS.axpby!(-1.0/tau, solver.Mm.nzval, 1.0, solver.Am.nzval)
+            BLAS.axpby!(1.0, solver.Jm.nzval, 0.0, solver.Am.nzval)
             LinearSystem!(solver.Am_LS.LS)
             ItersToUpdate       = DeltaIterUpdate
         end
@@ -116,7 +115,7 @@ function Steady_State_Solve!(solver::SolverData;
         LSOutput                = LS_solve!(solver.Am_LS.LS, u, u_hat, 
                                             RelTol=RelTol, AbsTol=AbsTol,
                                             Display="notify", MaxIter=solver.LS_iters_max)
-        flag, Deltat_CFL        = RhsFun!(solver, 0.0, u , false, gres, solver.Jm)
+        flag, Deltat_CFL        = Rhs!(solver, 0.0, u , false, gres, solver.Jm)
         if flag<=0
             return -1
         end
