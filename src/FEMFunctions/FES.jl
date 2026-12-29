@@ -247,7 +247,7 @@ function GetBubbles(u::Vector{<:GenVector{Float64}}, FES::TrPBSpace)
 
 end
 
-#Given a vector <nVars> of vectors <nDof>, extract views corresponding to the bubble terms:
+#Given a vector <nVars> of vectors <nDof>, extract views corresponding to the polynomial terms:
 function GetPolynomials(u::Vector{<:GenVector{Float64}}, FES::TrPBSpace)
 
     nVars           = length(u)

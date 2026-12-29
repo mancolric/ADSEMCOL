@@ -395,6 +395,224 @@ function LIRKHyp_InitialCondition!(solver::SolverData;
     
 end
 
+#Solve using a prescribed mesh:
+function LIRKHyp_InitialCondition!(solver::SolverData, mesh::TrMesh)
+
+    t_start     = time()
+    
+    #Check inputs:
+    if solver.tf<0.0
+        error("Final time tf not set")
+    end
+    if solver.AMA_SizeOrder>solver.FesOrder
+        @warn "Changing AMA_SizeOrder to $(solver.FesOrder)"
+        solver.AMA_SizeOrder    = solver.FesOrder
+    end
+    if solver.AMA_AnisoOrder>solver.FesOrder
+        @warn "Changing AMA_AnisoOrder to $(solver.FesOrder)"
+        solver.AMA_AnisoOrder   = solver.FesOrder
+    end
+    if solver.AMA_rDeltat>1.0
+        @warn "AMA_rDeltat must be smaller than 1.0. Setting AMA_rDeltat=1.0"
+    end
+    if solver.Deltat0<=0.0
+        error("Initial Deltat must be positive")
+    end
+    
+    #Set some default parameters:
+    if solver.AMA_SizeOrder==0
+        solver.AMA_SizeOrder    = solver.FesOrder
+    end
+    if solver.AMA_ProjOrder==0
+#         solver.AMA_ProjOrder    = 2*(solver.FesOrder+3+1)
+        solver.AMA_ProjOrder    = 2*(solver.FesOrder+2+1)
+    end
+    
+    #Minimal algebraic tolerance:
+    if isnan(solver.TolA_min)
+#         solver.TolA_min         = 1e-3*min(solver.TolS_max, solver.TolT)
+        solver.TolA_min         = 1e-12
+    end
+    
+    #For safety, change pointer to mesh file to avoid overwritting:
+    solver.MeshFile     = ""
+    
+    #Assign pointer to linear mesh:
+    solver.mesh         = mesh
+    
+    #Create finite element space, matrices, integrals, auxiliary vectors:
+    solver.fes          = TrPBSpace(solver.mesh, solver.FesOrder)
+    solver.Integ2D      = TrInt(solver.mesh, 2*(solver.FesOrder+3)+1)
+    solver.Binteg2D     = Vector{TrBint}(undef, solver.nBounds*3)
+    for ib=1:solver.nBounds*3
+        solver.Binteg2D[ib]     = TrBint(solver.mesh, ib, 2*(solver.FesOrder+3))
+    end
+    solver.uv           = zeros(solver.nVars*solver.fes.nDof)
+    solver.u            = GetViews(solver.uv, solver.nVars, solver.fes.nDof)
+    solver.MII          = MassMatrix(solver.Integ2D, solver.fes)
+    solver.bv           = zeros(solver.nVars*solver.fes.nDof)
+    solver.b            = GetViews(solver.bv, solver.nVars, solver.fes.nDof)
+    solver.Av           = sum(solver.Integ2D.wdetJ, dims=2)[:]
+    solver.Omega        = sum(solver.Av)
+    
+    #Variables for space reconstruction:
+    solver.rec_fes      = TrQSpace(solver.mesh, solver.FesOrder+2)
+    
+    #Condense and precondition mass matrix:
+    solver.MII_LS       = LinearSystem(solver.MII, solver, [1.0])
+    LinearSystem!(solver.MII_LS)
+    
+    #Allocate variables:
+    solver.tv           = zeros(0)
+    solver.etaSv        = zeros(0)
+    solver.etaTv        = zeros(0)
+    solver.etaAv        = zeros(0)
+    solver.nElemsv      = zeros(Int,0)
+    solver.nDofv        = zeros(Int,0)
+    solver.CFLv         = zeros(0)
+    solver.validv       = zeros(Int,0)
+    
+    #Set variables for ElemsDofCompute and UpsilonCompute:
+    if uppercase(solver.LSType)=="SCILU0_GMRES"
+        solver.JPatt            = "Complete"
+        solver.KrylovApprox     = false
+        #compute all products in Jacobian matrix:
+        solver.Jm_ilocal        = zeros(Int, 0)     #same as choosing all dof
+        solver.Jm_jlocal        = zeros(Int, 0)   
+        solver.Jm_localterms    = solver.fes.DofPerElem*solver.fes.DofPerElem
+    elseif uppercase(solver.LSType)=="BLOCKJACOBI"
+        solver.JPatt            = "BlockJacobi"
+        solver.KrylovApprox     = false
+        #compute only products concerning the same dof:
+        solver.Jm_ilocal        = 1:solver.fes.DofPerElem
+        solver.Jm_jlocal        = 1:solver.fes.DofPerElem
+        solver.Jm_localterms    = solver.fes.DofPerElem
+    elseif uppercase(solver.LSType)=="ILU0"
+        solver.JPatt            = "Complete"
+        solver.KrylovApprox     = false
+        imat, jmat              = ndgrid(1:solver.fes.DofPerElem, 1:solver.fes.DofPerElem)
+        solver.Jm_ilocal        = imat[:]
+        solver.Jm_jlocal        = jmat[:]
+        solver.Jm_localterms    = solver.fes.DofPerElem^2
+    elseif uppercase(solver.LSType)=="PILU0"
+        solver.JPatt            = "Complete"
+        solver.KrylovApprox     = false
+        imat, jmat              = ndgrid(1:solver.fes.DofPerElem, 1:solver.fes.DofPerElem)
+        solver.Jm_ilocal        = imat[:]
+        solver.Jm_jlocal        = jmat[:]
+        solver.Jm_localterms    = solver.fes.DofPerElem^2
+    elseif uppercase(solver.LSType)=="ILU0_GMRES"
+        solver.JPatt            = "Complete"
+        solver.KrylovApprox     = false
+        imat, jmat              = ndgrid(1:solver.fes.DofPerElem, 1:solver.fes.DofPerElem)
+        solver.Jm_ilocal        = imat[:]
+        solver.Jm_jlocal        = jmat[:]
+        solver.Jm_localterms    = solver.fes.DofPerElem^2
+    else
+        error(string("Unknown option $(solver.LSType). Available options are: ", 
+                "SCILU0_GMRES, BlockJacobi, ILU0, ILU0_GMRES, PILU0"))
+    end
+    
+    #--------------------------------------------------------
+    #Initial condition:
+    
+    ConvFlag            = 1
+    
+    #Set time:
+    solver.t            = 0.0
+    solver.Nt           = 0
+    
+    #Interpolate initial condition (necessary for iterative solvers):
+    Interpolate!(solver.u0fun, solver.u, solver.fes)
+    for II=1:solver.nVars
+        if !all(isfinite.(solver.u[II]))
+            error("Initial condition for variable $(II) is not finite")
+        end
+    end
+    
+    #Normalization factors (this remains unchanged all the simulation):
+    solver.nFacts       = zeros(solver.nVars)
+    nFactsCompute!(solver)
+    if !all(isfinite.(solver.nFacts))
+        error("Normalization factors are not finite")
+    end
+    if any(solver.nFacts.<=0.0)
+        error("Normalization factors must be positive")
+    end
+    
+    #Project initial condition. Note: If eta_i is the Lq-error in variable "i"
+    #(normalized with the domain size), we need that 
+    #   eta^2 := 1/nVars * sum_i (eta_i/n_i)^2 <= TolA^2
+    #A sufficient condition for this is 
+    #   eta_i/n_i <= TolA
+    #So, the real tolerance for variable "i" is 
+    #   n_i*TolA
+    L2Projection!(solver.Integ2D, solver.u0fun, solver.fes, solver.b)
+    etaA                    = 0.0
+    for ii=1:solver.nVars
+        if !all(isfinite.(solver.bv[ii]))
+            error("Initial condition for variable $(ii) is not finite")
+        end
+#         solver.u[ii]    = cholesky(Symmetric(solver.MII))\solver.b[ii]
+        flag, nIter, etaA_I = LS_solve!(solver.MII_LS, solver.u[ii], solver.b[ii], 
+                                AbsTol=solver.TolA_min*solver.nFacts[ii], Display="notify")
+        etaA                += (etaA_I/solver.nFacts[ii])^2
+        if flag<=0
+            printstyled("Unable to compute initial condition. Aborting\n", 
+                color=:magenta)
+            return -2
+        end
+    end
+    etaA                    = sqrt(etaA/solver.nVars)
+    
+    #Estimate errors:
+    solver.etaS, 
+        solver.etaS_elems, 
+        solver.urec         = etaS_reconstruction(solver, solver.u, 
+                                q=solver.SpaceNorm)
+#     solver.etaT             = Inf   #we set Inf so that etaT_est=Inf and TolA=CA*TolS
+    solver.etaT             = max(1e-9, 0.1*solver.TolT)
+    solver.Deltat           = solver.Deltat0
+    solver.etaA             = etaA
+    solver.dlogetaS_dt      = 0.0
+    printstyled("Initial mesh: nElems=", solver.mesh.nElems, 
+        ", nNodes=", solver.mesh.nNodes, ", TotalDof=", solver.fes.nDof*solver.nVars, 
+        ", etaS=", sprintf1("%.2e", solver.etaS), 
+        "\n")
+        
+    #Save errors:
+    push!(solver.tv, solver.t)
+    push!(solver.etaSv, solver.etaS)
+    push!(solver.etaTv, solver.etaT)
+    push!(solver.etaAv, solver.etaA)
+    push!(solver.nElemsv, solver.mesh.nElems)
+    push!(solver.nDofv, solver.nVars*solver.fes.nDof)
+    push!(solver.CFLv, NaN)
+    if solver.TolS_min <= solver.etaS <= solver.SfS*solver.TolS_max
+        push!(solver.validv, 1)
+    else
+        push!(solver.validv, 0)
+    end
+    
+    #Initialize RK variables:
+    solver.RK           = RK_Coefficients(solver.RKMethod)
+    RKAlloc!(solver)
+    
+    println("t=", sprintf1("%.2e", 0.0),
+            ", etaS=", sprintf1("%.2e", solver.etaS))
+    
+    #Save total error:
+    solver.etaST        = solver.etaS
+    
+    #Do not count initial condition for total time
+#     solver.tCPU         += time()-t_start
+    
+    GC.gc()
+    
+    return ConvFlag
+    
+end
+
 function LIRKHyp_Step_Pre!(solver::SolverData; DEq_MaxIter::Int=0)
 
     println()

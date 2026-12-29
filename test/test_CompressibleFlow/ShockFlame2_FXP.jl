@@ -204,11 +204,9 @@ function ShockFlame2_FXP(; FesOrder::Int=3,
     solver.TolT             = TolT
 #     solver.CA_max           = Inf
     if RKMethod=="KC35"
-        solver.LSType       = "ILU0"
-#         solver.LSType       = "ILU0_GMRES"
+        solver.LSType       = "PILU0"
     else
         solver.LSType       = "SCILU0_GMRES"
-#         solver.LSType       = "ILU0"
     end
     
     #Set initial and boundary conditions:

@@ -652,8 +652,8 @@ function xdotfun_nofilter(tv::Vector{Float64}, xv::Vector{Float64})
     xdotv[1]        = (xv[2]-xv[1])/(tv[2]-tv[1])
     xdotv[2]        = (xv[2]-xv[1])/(tv[2]-tv[1])
     for ii=3:N
-        xdotv[ii]   = (3*xv[ii]-4*xv[ii-1]+xv[ii-2])/(3*tv[ii]-4*tv[ii-1]+tv[ii-2])
-#         xdotv[ii]   = (xv[ii]-xv[ii-1])/(tv[ii]-tv[ii-1])
+#         xdotv[ii]   = (3*xv[ii]-4*xv[ii-1]+xv[ii-2])/(3*tv[ii]-4*tv[ii-1]+tv[ii-2])
+        xdotv[ii]   = (xv[ii]-xv[ii-1])/(tv[ii]-tv[ii-1])
     end
     
     return xdotv
@@ -696,7 +696,8 @@ function xdotfun_filter2(tv::Vector{Float64}, xv::Vector{Float64};
     xdotv[1]        = (xv[2]-xv[1])/(tv[2]-tv[1])
     xdotv[2]        = (xv[2]-xv[1])/(tv[2]-tv[1])
     for ii=3:N
-        xdotv[ii]   = (3*xv[ii]-4*xv[ii-1]+xv[ii-2])/(3*tv[ii]-4*tv[ii-1]+tv[ii-2])
+#         xdotv[ii]   = (3*xv[ii]-4*xv[ii-1]+xv[ii-2])/(3*tv[ii]-4*tv[ii-1]+tv[ii-2])
+        xdotv[ii]   = (xv[ii]-xv[ii-1])/(tv[ii]-tv[ii-1])
     end
     xdot0v          = 1.0*xdotv
     

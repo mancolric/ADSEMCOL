@@ -27,10 +27,6 @@ macro mlv(ex)
     
 end
 
-#Set options for PyPlot:
-rc("text", usetex=true)
-rc("text.latex", preamble="\\usepackage{amsmath}")
-
 #=
 To profile, use
     using Profile
@@ -501,6 +497,19 @@ function PyPlotColorbar!(y1::Float64, y2::Float64, nTicks::Int;
     PyPlot.tick_params(axis="both",labelsize=ticksize)
     PyPlot.tight_layout()
 
+end
+
+#Set LaTeX options for PyPlot:
+function PyPlotLaTeX_Activate()
+    rc("text", usetex=true)
+    rc("text.latex", preamble="\\usepackage{amsmath}")
+    return
+end
+function PyPlotLaTeX_Deactivate()
+    #Set options for PyPlot:
+    rc("text", usetex=false)
+    rc("text.latex", preamble="")
+    return
 end
 
 #Print Profile in file:
