@@ -92,7 +92,8 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     delta_shock         = delta_shock_hat * Lc
     Lx                  = Lx_hat * Lc
     x2                  = Lx
-    y2                  = 1.0*delta_flame
+#     y2                  = 1.0*delta_flame
+    y2                  = 10*hphat_min * Lc * FesOrder
     x0_flame            = 10.0*delta_flame
     x0_shock            = 20.0*delta_flame
     
@@ -102,16 +103,21 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     hmin                = hphat_min * Lc * FesOrder
     hmax                = hphat_max * Lc * FesOrder
     hv, sv, elems_ratio = GeometricProgressionGrid(hmin, hmax, nElems_shock)
-    L_shockzone         = sv[nElems_shock+1] #length of shock zone
+    #Add constant h region:
+#     nElems_shock2       = Int(ceil(5*delta_flame/hmin))
+    nElems_shock2       = nElems_shock
+    hv                  = vcat( fill(hmin, nElems_shock2), hv )
+    sv                  = vcat( 0.0, cumsum(hv) )
+    L_shockzone         = sv[length(sv)] #length of shock zone
     #
     #Zone from left boundary to left boundary of shock zone:
     nElems_left         = Int(ceil((x0_shock-L_shockzone-0.0)/hmax))
     xv_left             = linspace(0.0, x0_shock-L_shockzone, nElems_left+1)
     #
     #Shock zone:
-    xv_shock            = @. $vcat(x0_shock - sv[nElems_shock:-1:2],
+    xv_shock            = @. $vcat(x0_shock - sv[$length(sv)-1:-1:2],
                                     [x0_shock], 
-                                    x0_shock + sv[2:nElems_shock] )
+                                    x0_shock + sv[2:$length(sv)-1] )
     #
     #Zone from right boundary of shock zone to right boundary:
     nElems_right        = Int(ceil((x2 - (x0_shock+L_shockzone))/hmax))
@@ -275,7 +281,9 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
         
             figure(figv[2].number)
             PyPlot.cla()
-            plot(solver.mesh)
+#             plot(solver.mesh)
+            xv_mesh_center  = 0.5*(xv_mesh[1:length(xv_mesh)-1] + xv_mesh[2:length(xv_mesh)])
+            semilogy(xv_mesh_center, diff(xv_mesh), ".-b")
             title(latexstring("t^n=", sprintf1("%.2e", solver.t), 
                     ", nElems=", sprintf1("%d", solver.mesh.nElems)), 
                     fontsize=10)
@@ -592,3 +600,33 @@ function AddVelocity!(u::Vector{Matrix{Float64}}, v0::Float64)
     return
     
 end
+
+#=
+
+#Taylored mesh:
+    #
+    #Generate nodes in geometric progression from hmin to hmin with nElems_shock elems:
+    hmin                = hphat_min * Lc * FesOrder
+    hmax                = hphat_max * Lc * FesOrder
+    hv, sv, elems_ratio = GeometricProgressionGrid(hmin, hmax, nElems_shock)
+    L_shockzone         = sv[nElems_shock+1] #length of shock zone
+    #
+    #Zone from left boundary to left boundary of shock zone:
+    nElems_left         = Int(ceil((x0_shock-L_shockzone-0.0)/hmax))
+    xv_left             = linspace(0.0, x0_shock-L_shockzone, nElems_left+1)
+    #
+    #Shock zone:
+    xv_shock            = @. $vcat(x0_shock - sv[nElems_shock:-1:2],
+                                    [x0_shock], 
+                                    x0_shock + sv[2:nElems_shock] )
+    #
+    #Zone from right boundary of shock zone to right boundary:
+    nElems_right        = Int(ceil((x2 - (x0_shock+L_shockzone))/hmax))
+    xv_right            = linspace(x0_shock+L_shockzone, x2, nElems_right+1)
+    #
+    #Create mesh:
+    xv_mesh             = vcat(xv_left, xv_shock, xv_right)
+    mesh                = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
+    println("nElems=", mesh.nElems, ", elems_ratio=", elems_ratio)
+    
+=#

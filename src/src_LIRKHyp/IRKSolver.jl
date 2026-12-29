@@ -233,8 +233,8 @@ function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0)
                 LSOutput    = Anderson(FW_NLS((uhat,gres)->QNResidualJ!(uhat,gres)), 
                                 u_k./scalv, 
                                 UpdateType=2, 
-                                AbsTolX=1.0*TolA, RelTolX=0.0, 
-                                AbsTolG=0.0*TolA, RelTolG=0.0, 
+                                AbsTolX=0.0*TolA, RelTolX=0.0, 
+                                AbsTolG=1.0*TolA, RelTolG=0.0, 
                                 NormFun=FW_NLS_norm((x)->norm(x)/sqrt(length(u_k))), 
                                 memory=100, MaxIter=solver.LS_iters_max, 
                                 history=true, Display="final")

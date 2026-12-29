@@ -597,6 +597,21 @@ function source!(model::ReactiveGas, t::Float64, x::Vector{MFloat},
         end
         lambda_reac = L1norm
         
+#         if any(isnan.(lambda_reac))
+#             aux     = isnan.(lambda_reac)
+#             rho     = udep[DepVarIndex(model, "rho")][1][aux]
+#             p       = udep[DepVarIndex(model, "p")][1][aux]
+#             YF      = u[1][aux]./rho
+#             YX      = u[2][aux]./rho
+#             display(rho)
+#             display(p)
+#             display(YX)
+#             display(YF)
+#             save("temp/test.jld2", "dmdot_ij", dmdot_ij, "u", u, "udep", udep, 
+#                 "sum_rows", sum_rows, "L1norm", L1norm)
+#             error("")
+#         end
+        
     end
     
     #Add spounge term:
