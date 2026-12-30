@@ -101,6 +101,11 @@ Base.@kwdef mutable struct GasFXP <: ReactiveGas
     CSS             ::Float64           = 0.1   #Subgrid stabilization
     CW              ::Float64           = 50.0  #Boundary penalty (50.0-200.0 for IIPG)
     
+    #Functions for diffusivities. They are summed to nu, kappa_rho_cv, D:
+    nu_fun          ::Function          = (t,x) -> 0.0*x[1]
+    kappa_rho_cv_fun::Function          = (t,x) -> 0.0*x[1]
+    D_fun           ::Function          = (t,x) -> 0.0*x[1]
+    
     #Reaction's characteristic fields:
     hfF             ::Float64           = 0.0 
     hfX             ::Float64           = 0.0
@@ -114,7 +119,7 @@ Base.@kwdef mutable struct GasFXP <: ReactiveGas
     
     #Spounge function:
     SpoungeBool     ::Bool              = false
-    SpoungeFun      ::Function          = (t,x) -> NaN
+    SpoungeFun      ::Function          = (t,x) -> NaN .+ 0.0*x[1]
     
     #Dependent variables. NOTE: DepVars contains variables to be evaluated when
     #Jacobian is not necessary. DepVarsJ contains variables to be evaluated when
@@ -557,14 +562,17 @@ function DepVars(model::GasFXP, t::Float64, x::Vector{<:AMF64},
         elseif vble=="epsilon"
             xout[ivar]      = [fill(model.epsilon, size(u[1]))]
         elseif vble=="nu"
-            xout[ivar]      = [fill(model.nu, size(u[1]))]
+            xout[ivar]      = [fill(model.nu, size(u[1])) + model.nu_fun(t,x)]
         elseif vble=="beta"
             xout[ivar]      = [fill(model.beta, size(u[1]))]
         elseif vble=="kappa_rho_cv"
-            xout[ivar]      = [fill(model.kappa_rho_cv, size(u[1]))]
+            xout[ivar]      = [fill(model.kappa_rho_cv, size(u[1])) + model.kappa_rho_cv_fun(t,x)]
         elseif vble=="D_penalty"
-            D_penalty       = max(model.epsilon, model.nu, model.beta, model.kappa_rho_cv)
-            xout[ivar]      = [fill(D_penalty, size(u[1]))]
+            nu              = model.nu .+ model.nu_fun(t,x)
+            kappa_rho_cp    = model.kappa_rho_cv .+ model.kappa_rho_cv_fun(t,x)
+            D               = model.D .+ model.D_fun(t,x)
+            D_penalty       = max.(nu, kappa_rho_cp, D)
+            xout[ivar]      = [D_penalty]
         elseif vble=="rhos"
             xout[ivar]      = [@tturbo @. rho*(log(abs(p))-gamma*log(abs(rho)))]
         elseif vble=="gamma"
@@ -581,9 +589,9 @@ function DepVars(model::GasFXP, t::Float64, x::Vector{<:AMF64},
             xout[ivar][3]   = @tturbo @. hfP + RT*(gamma/(gamma-1.0))
         elseif vble=="D_i"
             xout[ivar]      = Vector{Matrix{Float64}}(undef,nSpecies)
-            xout[ivar][1]   = fill(model.D, size(u[1]))
-            xout[ivar][2]   = fill(model.D, size(u[1]))
-            xout[ivar][3]   = fill(model.D, size(u[1]))
+            xout[ivar][1]   = fill(model.D, size(u[1])) + model.D_fun(t,x)
+            xout[ivar][2]   = fill(model.D, size(u[1])) + model.D_fun(t,x)
+            xout[ivar][3]   = fill(model.D, size(u[1])) + model.D_fun(t,x)
         elseif vble=="mdot_i"
             xout[ivar]      = calc_mdot(model,u[1:nSpecies],RT)
         elseif vble=="dmdot_ij"

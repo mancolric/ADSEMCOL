@@ -1,5 +1,6 @@
 include("test_CompressibleFlow.jl")
 include("InputData/ReactiveGasAuxFunctions.jl")
+using Interpolations
 
 function ShockFlame3_FXP(; FesOrder::Int=3, 
     tf_hat::Float64=20.0, RKMethod::String="KC35",
@@ -70,23 +71,6 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     Deltat_SaveRes  = Deltathat_SaveRes
     Deltat0         = Deltat0hat * tc
     
-    #Define gas:
-    GasModel                = GasFXP()
-    GasModel.epsilon        = epsilon_hat * Lc^2 / tc
-    GasModel.gamma          = gamma
-    GasModel.nu             = nu_hat * Lc^2 / tc
-    GasModel.beta           = 0.0
-    GasModel.kappa_rho_cv   = kappa_rho_cv_hat * Lc^2 / tc
-    GasModel.hfF            = 0.0
-    GasModel.hfX            = 0.0
-    GasModel.hfP            = -Q0
-    GasModel.D              = D_hat * Lc^2 / tc
-    GasModel.BR             = BR
-    GasModel.BI             = BIhat * GasModel.BR 
-    GasModel.BB             = BBhat * GasModel.BR/rhoCJ
-    GasModel.RTI            = RThatI * RTCJ
-    GasModel.RTB            = RThatB * RTCJ
-    
     #Define domain:
     delta_flame         = delta_flame_hat * Lc
     delta_shock         = delta_shock_hat * Lc
@@ -97,36 +81,89 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     x0_flame            = 10.0*delta_flame
     x0_shock            = 20.0*delta_flame
     
-    #Taylored mesh:
+    #Target mesh sizes:
+    function hpmesh_fun(t::Float64, x::Vector{Matrix{Float64}})
+        hp_min      = hphat_min * Lc
+        hp_max      = hphat_max * Lc
+        hpmat       = @. hp_max - (hp_max-hp_min)*exp(-((x[1]-x0_shock)/(delta_flame))^6)
+        return hpmat
+    end
+#     figure()
+#     x_plot      = linspace(0.0, x2, 1000)
+#     hp_plot     = hpmesh_fun(0.0, [Matrix{Float64}(x_plot)])
+#     plot(x_plot, hp_plot)
+#     error("")
     #
-    #Generate nodes in geometric progression from hmin to hmin with nElems_shock elems:
-    hmin                = hphat_min * Lc * FesOrder
-    hmax                = hphat_max * Lc * FesOrder
-    hv, sv, elems_ratio = GeometricProgressionGrid(hmin, hmax, nElems_shock)
-    #Add constant h region:
-#     nElems_shock2       = Int(ceil(5*delta_flame/hmin))
-    nElems_shock2       = nElems_shock
-    hv                  = vcat( fill(hmin, nElems_shock2), hv )
-    sv                  = vcat( 0.0, cumsum(hv) )
-    L_shockzone         = sv[length(sv)] #length of shock zone
+    #Compute int(0,x, dx'/hmesh(x')):
+    nInterp         = 1000
+    Iv_interp       = zeros(nInterp)
+    xv_interp       = linspace(0.0, x2, nInterp)
+    for ii=1:nInterp-1
+        x_ii                = 0.5*(xv_interp[ii+1]+xv_interp[ii])
+        x_ii                = Matrix{Float64}([x_ii])
+        hp_ii               = hpmesh_fun(0.0, [x_ii])[1]
+        Iv_interp[ii+1]     = Iv_interp[ii] + 
+                                0.5*(xv_interp[ii+1]-xv_interp[ii])/hp_ii
+    end
     #
-    #Zone from left boundary to left boundary of shock zone:
-    nElems_left         = Int(ceil((x0_shock-L_shockzone-0.0)/hmax))
-    xv_left             = linspace(0.0, x0_shock-L_shockzone, nElems_left+1)
+    #Correct sizes so that last element lies in right boundary. I.e., multiply mesh sizes
+    #by factor alpha<1 such that
+    #   N   = ceil(I(L))
+    #   int(0,L,dx/(alpha h))= N
+    #Then, I_new = I / alpha = I * N/I(L)
+    nElems          = ceil(Iv_interp[nInterp])
+    Iv_interp       .*= nElems / Iv_interp[nInterp]   #linear correction factor
     #
-    #Shock zone:
-    xv_shock            = @. $vcat(x0_shock - sv[$length(sv)-1:-1:2],
-                                    [x0_shock], 
-                                    x0_shock + sv[2:$length(sv)-1] )
-    #
-    #Zone from right boundary of shock zone to right boundary:
-    nElems_right        = Int(ceil((x2 - (x0_shock+L_shockzone))/hmax))
-    xv_right            = linspace(x0_shock+L_shockzone, x2, nElems_right+1)
-    #
-    #Create mesh:
-    xv_mesh             = vcat(xv_left, xv_shock, xv_right)
-    mesh                = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
-    println("nElems=", mesh.nElems, ", elems_ratio=", elems_ratio)
+    #Compute nodes:
+    itp             = interpolate(Iv_interp, xv_interp, Gridded(Linear()))
+    xv_mesh         = itp(Vector{Float64}(1:nElems))
+    figure()
+    plot(xv_interp, Iv_interp, "b")
+    plot(xv_mesh, Vector(1:nElems))
+    error("")
+    
+    #Define diffusivities:
+    function nu_fun(t::Float64, x::Vector{Matrix{Float64}})
+        c_min       = nu_hat * Lc^2 / tc
+        c_max       = c_min * hphat_max/hphat_min
+        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+        return cmat
+    end
+    function kappa_rho_cv_fun(t::Float64, x::Vector{Matrix{Float64}})
+        c_min       = kappa_rho_cv_hat * Lc^2 / tc
+        c_max       = c_min * hphat_max/hphat_min
+        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+        return cmat
+    end
+    function D_fun(t::Float64, x::Vector{Matrix{Float64}})
+        c_min       = D_hat * Lc^2 / tc
+        c_max       = c_min * hphat_max/hphat_min
+        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+#         figure()
+#         plot(x[1], cmat, ".b")
+#         error("")
+        return cmat
+    end
+    
+    #Define gas:
+    GasModel                    = GasFXP()
+    GasModel.epsilon            = epsilon_hat * Lc^2 / tc
+    GasModel.gamma              = gamma
+    GasModel.nu                 = 0.0
+    GasModel.beta               = 0.0
+    GasModel.kappa_rho_cv       = 0.0
+    GasModel.hfF                = 0.0
+    GasModel.hfX                = 0.0
+    GasModel.hfP                = -Q0
+    GasModel.D                  = 0.0
+    GasModel.BR                 = BR
+    GasModel.BI                 = BIhat * GasModel.BR 
+    GasModel.BB                 = BBhat * GasModel.BR/rhoCJ
+    GasModel.RTI                = RThatI * RTCJ
+    GasModel.RTB                = RThatB * RTCJ
+    GasModel.nu_fun             = nu_fun
+    GasModel.kappa_rho_cv_fun   = kappa_rho_cv_fun
+    GasModel.D_fun              = D_fun
     
     #Initial conditions:
     function u0fun(x::Vector{Matrix{Float64}})
@@ -619,6 +656,41 @@ end
     xv_shock            = @. $vcat(x0_shock - sv[nElems_shock:-1:2],
                                     [x0_shock], 
                                     x0_shock + sv[2:nElems_shock] )
+    #
+    #Zone from right boundary of shock zone to right boundary:
+    nElems_right        = Int(ceil((x2 - (x0_shock+L_shockzone))/hmax))
+    xv_right            = linspace(x0_shock+L_shockzone, x2, nElems_right+1)
+    #
+    #Create mesh:
+    xv_mesh             = vcat(xv_left, xv_shock, xv_right)
+    mesh                = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
+    println("nElems=", mesh.nElems, ", elems_ratio=", elems_ratio)
+    
+=#
+
+#=
+
+    #Taylored mesh:
+    #
+    #Generate nodes in geometric progression from hmin to hmin with nElems_shock elems:
+    hmin                = hphat_min * Lc * FesOrder
+    hmax                = hphat_max * Lc * FesOrder
+    hv, sv, elems_ratio = GeometricProgressionGrid(hmin, hmax, nElems_shock)
+    #Add constant h region:
+#     nElems_shock2       = Int(ceil(5*delta_flame/hmin))
+    nElems_shock2       = nElems_shock
+    hv                  = vcat( fill(hmin, nElems_shock2), hv )
+    sv                  = vcat( 0.0, cumsum(hv) )
+    L_shockzone         = sv[length(sv)] #length of shock zone
+    #
+    #Zone from left boundary to left boundary of shock zone:
+    nElems_left         = Int(ceil((x0_shock-L_shockzone-0.0)/hmax))
+    xv_left             = linspace(0.0, x0_shock-L_shockzone, nElems_left+1)
+    #
+    #Shock zone:
+    xv_shock            = @. $vcat(x0_shock - sv[$length(sv)-1:-1:2],
+                                    [x0_shock], 
+                                    x0_shock + sv[2:$length(sv)-1] )
     #
     #Zone from right boundary of shock zone to right boundary:
     nElems_right        = Int(ceil((x2 - (x0_shock+L_shockzone))/hmax))
