@@ -499,9 +499,8 @@ function TrPSpace(mesh::TrMesh, order::Int)
     if order<=0
         error("order must be positive")
     end
-    
     if mesh.dim==1
-        return Tr12PSpace(mesh, order) 
+        return Tr12PSpace(mesh, order)
     end
     
     PSpace              = TrPSpace()
@@ -626,6 +625,13 @@ end
 #Create QSpace of given order associated with given mesh:
 function TrQSpace(mesh::TrMesh, order::Int)
 
+    if order<=0
+        error("order must be positive")
+    end
+    if mesh.dim==1
+        return Tr12QSpace(mesh, order)
+    end
+    
     QSpace              = TrQSpace()
     QSpace.mesh         = mesh
     QSpace.order        = order
@@ -805,6 +811,13 @@ end
 #Create BSpace of given order associated with given mesh:
 function TrBSpace(mesh::TrMesh, order::Int)
 
+    if order<=0
+        error("order must be positive")
+    end
+    if mesh.dim==1
+        return Tr12BSpace(mesh, order)
+    end
+    
     BSpace              = TrBSpace()
     BSpace.mesh         = mesh
     BSpace.order        = order
@@ -924,6 +937,10 @@ end
 
 function TrPBSpace(mesh::TrMesh, order::Int)
 
+    if order<=0
+        error("order must be positive")
+    end
+    
     PBSpace             = TrPBSpace()
     PBSpace.mesh        = mesh
     PBSpace.order       = order

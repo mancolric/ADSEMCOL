@@ -80,60 +80,75 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     x0_flame            = 10.0*delta_flame
     x0_shock            = 20.0*delta_flame
     
-    #Target mesh sizes:
-    function hmesh_fun(x::VecOrMat{Float64})
-        h_min       = hphat_min*FesOrder * Lc
-        h_max       = hphat_max*FesOrder * Lc
-#         hmat        = @. h_max - (h_max-h_min)*exp(-((x[1]-x0_shock)/(delta_flame))^6)
-        hmat        = @. SmoothHeaviside(x-(x0_shock-5*delta_flame), delta_flame, h_max, h_min) + 
-                        SmoothHeaviside(x-(x0_shock+5*delta_flame), delta_flame, 0.0, h_max-h_min)
-        return hmat
+    #Define mesh:
+    hmin                = hphat_min * Lc * FesOrder
+    hmax                = hphat_max * Lc * FesOrder
+    #
+    #Transition from hmin to hmax in 20 elements:
+    nElems_trans        = 20
+    hv, sv,             = GeometricProgressionGrid(hmin, hmax, nElems_trans)
+    L_trans             = sv[nElems_trans+1]
+    #
+    #[0, x0_shock-10*delta_shock-L_transition], constant size hmax 
+    Naux                = Int(ceil((x0_shock-20*delta_shock-L_trans)/hmax))
+    xv_mesh             = linspace(0.0, x0_shock-20*delta_shock-L_trans, Naux+1)
+    #[., x0_shock-10*delta_shock], transition, 
+    append!(xv_mesh, x0_shock-20*delta_shock-L_trans.+cumsum(hv[nElems_trans:-1:2]))
+    #[., x0_shock+10*delta_shock], constant size hmin 
+    Naux                = Int(ceil(40*delta_shock/hmin))
+    append!(xv_mesh, linspace(x0_shock-20*delta_shock, x0_shock+20*delta_shock, Naux+1))
+    #[., x0_shock+10*delta_shock+L_trans], transition:
+    append!(xv_mesh, x0_shock+20*delta_shock.+cumsum(hv[1:nElems_trans-1]))
+    #[., xR], constant size hmax:
+    Naux                = Int(ceil((x2-(x0_shock+20*delta_shock))/hmax))
+    append!(xv_mesh, linspace(x0_shock+20*delta_shock+L_trans, x2, Naux+1))
+    nElems              = length(xv_mesh)-1
+    hv_mesh             = diff(xv_mesh)
+    #Plot?
+    if false
+        xv_mesh_center  = 0.5*(xv_mesh[1:nElems]+xv_mesh[2:nElems+1])
+        figure()
+        semilogy(xv_mesh_center, hv_mesh, "-xb")
+        title("h(x)")
+        #
+        figure()
+        plot(xv_mesh, 0:nElems)
+        title("Accumulated elements (x)")
+        error("")
     end
-    #
-    #Compute nodes:
-    xv_mesh, nElems = GenerateNodes(0.0, x2, hmesh_fun)
-    #
-#     figure()
-#     x_plot          = linspace(0.0, x2, 1000)
-#     h_plot          = hmesh_fun(x_plot)
-#     plot(x_plot, h_plot, "xb")
-#     xv_mesh_center  = 0.5*(xv_mesh[1:nElems]+xv_mesh[2:nElems+1])
-#     hv_mesh         = diff(xv_mesh)
-#     plot(xv_mesh_center, hv_mesh, "r")
-#     error("")
     
     #Generate mesh:
     println("nElems=", nElems)
     if nElems>4000
         println("Too many elements")
         return
+    elseif any(hv_mesh.<0.0)
+        error("Some elements have negative length")
     end
-    mesh            = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
+    mesh            = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])       
     
     #Define diffusivities:
     function nu_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = nu_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
-                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-15*delta_shock), delta_shock, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+15*delta_shock), delta_shock, 0.0, c_max-c_min)
         return cmat
     end
     function kappa_rho_cv_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = kappa_rho_cv_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-#         cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
-        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
-                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-15*delta_shock), delta_shock, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+15*delta_shock), delta_shock, 0.0, c_max-c_min)
         return cmat
     end
     function D_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = D_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-#         cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
-        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
-                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-15*delta_shock), delta_shock, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+15*delta_shock), delta_shock, 0.0, c_max-c_min)
 #         figure()
-#         plot(x[1], cmat, ".b")
+#         semilogy(x[1], cmat, ".b")
 #         error("")
         return cmat
     end
@@ -579,23 +594,6 @@ function Mrel_ShockFlame(solver::SolverData, tv::Vector{Float64},
     
 end
 
-function GeometricProgressionGrid(hmin::Float64, hmax::Float64, nElems::Int)
-
-    #Compute elems_ratio:
-    elems_ratio         = (hmax/hmin)^(1/(nElems-1))
-    hv                  = zeros(nElems)
-    sv                  = zeros(nElems+1)
-    hv[1]               = hmin
-    sv[2]               = hmin
-    for ii=2:nElems
-        hv[ii]          = hv[ii-1]*elems_ratio
-        sv[ii+1]        = sv[ii]+hv[ii]
-    end
-
-    return hv, sv, elems_ratio
-    
-end
-
 function AddVelocity!(solver::SolverData, v0::Float64)
 
     u           = solver.u
@@ -670,7 +668,7 @@ end
     hmax                = hphat_max * Lc * FesOrder
     hv, sv, elems_ratio = GeometricProgressionGrid(hmin, hmax, nElems_shock)
     #Add constant h region:
-#     nElems_shock2       = Int(ceil(5*delta_flame/hmin))
+#     nElems_shock2       = Int(ceil(5*delta_shock/hmin))
     nElems_shock2       = nElems_shock
     hv                  = vcat( fill(hmin, nElems_shock2), hv )
     sv                  = vcat( 0.0, cumsum(hv) )
@@ -694,4 +692,49 @@ end
     mesh                = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
     println("nElems=", mesh.nElems, ", elems_ratio=", elems_ratio)
     
+=#
+
+#=
+
+    #Target mesh sizes:
+    function hmesh_fun(x::VecOrMat{Float64})
+        h_min       = hphat_min*FesOrder * Lc
+        h_max       = hphat_max*FesOrder * Lc
+#         hmat        = @. h_max - (h_max-h_min)*exp(-((x[1]-x0_shock)/(delta_shock))^6)
+        hmat        = @. SmoothHeaviside(x-(x0_shock-5*delta_shock-delta_flame), delta_flame, h_max, h_min) + 
+                        SmoothHeaviside(x-(x0_shock+5*delta_shock+delta_flame), delta_flame, 0.0, h_max-h_min)
+        return hmat
+    end
+    #
+    #Compute nodes:
+    xv_mesh, nElems = GenerateNodes(0.0, x2, hmesh_fun, Deltax=0.1*hphat_max*FesOrder*Lc)
+    #
+    #Plot?
+    if true
+        x_plot          = linspace(0.0, x2, 1000)
+        h_plot          = hmesh_fun(x_plot)
+        xv_mesh_center  = 0.5*(xv_mesh[1:nElems]+xv_mesh[2:nElems+1])
+        hv_target       = hmesh_fun(xv_mesh_center)
+        hv_mesh         = diff(xv_mesh)
+        figure()
+#         plot(x_plot, h_plot, "xb")
+        plot(xv_mesh_center, hv_target, "xb")
+        plot(xv_mesh_center, hv_mesh, "r")
+        title("h(x)")
+        #
+        figure()
+        plot(xv_mesh, 0:nElems)
+        title("Accumulated elements (x)")
+        error("")
+    end
+    
+    #Generate mesh:
+    println("nElems=", nElems)
+    if nElems>4000
+        println("Too many elements")
+        return
+    end
+    mesh                = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
+#     mesh                = Tr12Mesh_CreateFromGrid(linspace(0.0, x2, 5))
+
 =#

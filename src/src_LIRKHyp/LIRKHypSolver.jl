@@ -396,8 +396,7 @@ function LIRKHyp_InitialCondition!(solver::SolverData;
 end
 
 #Solve using a prescribed mesh:
-function LIRKHyp_InitialCondition!(solver::SolverData, mesh::TrMesh; 
-    Use12D::Bool=false)
+function LIRKHyp_InitialCondition!(solver::SolverData, mesh::TrMesh)
 
     t_start     = time()
     
