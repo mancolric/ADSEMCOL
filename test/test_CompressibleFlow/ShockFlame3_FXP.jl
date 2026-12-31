@@ -441,9 +441,9 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
         
         #Solve time step:
         if uppercase(RKMethod)=="KC35"
-            ConvFlag    = IRK_Step!(solver)
+            ConvFlag    = IRK_Step!(solver, ComputeEtaS=false)
         else
-            ConvFlag    = LIRKHyp_Step!(solver, DEq_MaxIter=0)
+            ConvFlag    = LIRKHyp_Step!(solver, DEq_MaxIter=0, ComputeEtaS=false)
         end        
         if ConvFlag<=0
             break
@@ -497,7 +497,6 @@ function xsxf_ShockFlame(solver::SolverData, pref::Float64, YFref::Float64)
 
     GasModel    = solver.model
     
-    #=
     #Pressure and YF at mesh nodes:
     x1v         = solver.mesh.NodesCoords[:,1]
     pv          = SolutionAtNodes(solver,GasModel,"p")
@@ -508,8 +507,8 @@ function xsxf_ShockFlame(solver::SolverData, pref::Float64, YFref::Float64)
     x1v         = x1v[sortv]
     pv          = pv[sortv]
     YFv         = YFv[sortv]
-    =#
-    
+
+    #=
     #Get domain limits:
     x11         = minimum(solver.mesh.NodesCoords[:,1])
     x12         = maximum(solver.mesh.NodesCoords[:,1])
@@ -526,6 +525,7 @@ function xsxf_ShockFlame(solver::SolverData, pref::Float64, YFref::Float64)
                     Vector{<:AMF64}(u_terp), ["p", "Y_F"])
     pv          = v_terp[1][1][:]
     YFv         = v_terp[2][1][:]
+    =#
     
     #Get shock and flame positions:
     xf          = NaN

@@ -613,7 +613,8 @@ function LIRKHyp_InitialCondition!(solver::SolverData, mesh::TrMesh)
     
 end
 
-function LIRKHyp_Step_Pre!(solver::SolverData; DEq_MaxIter::Int=0)
+function LIRKHyp_Step_Pre!(solver::SolverData; DEq_MaxIter::Int=0, 
+    ComputeEtaS::Bool=true)
 
     println()
     t_start     = time()
@@ -975,7 +976,7 @@ function LIRKHyp_Step_Pre!(solver::SolverData; DEq_MaxIter::Int=0)
             etaS_np1, 
                 etaS_elems_np1,
                 urec_np1        = etaS_reconstruction(solver, GetViews(u_k, solver.nVars, solver.fes.nDof), 
-                                    q=solver.SpaceNorm)
+                                    q=solver.SpaceNorm, ComputeEtaS=ComputeEtaS)
             solver.dlogetaS_dt  = (log(etaS_np1)-log(etaS_n))/Deltat_n
             solver.tetaS        += time()-t_ini
             printstyled("Space error computed in ", time()-t_ini, " seconds\n", color=:cyan)
@@ -1550,8 +1551,12 @@ function AdaptMesh!(solver::SolverData,
 end
 
 function etaS_reconstruction(solver::SolverData, u::Vector{<:GenVector{Float64}}; 
-    q::Number=2)
+    q::Number=2, ComputeEtaS::Bool=true)
 
+    if !solver.SpaceAdapt && !ComputeEtaS
+        return 10.0, fill(10.0,0), GetViews(zeros(solver.nVars), solver.nVars, 0)
+    end 
+    
     #Compute reconstruction:
     t_ini       = time()
     uP          = GetPolynomials(u, solver.fes)
@@ -2239,8 +2244,9 @@ end
 #-----------------------------------------------------------------
 #Choose default step function:
 
-function LIRKHyp_Step!(solver::SolverData; DEq_MaxIter::Int=0)
-    return LIRKHyp_Step_Pre!(solver, DEq_MaxIter=DEq_MaxIter)
+function LIRKHyp_Step!(solver::SolverData; DEq_MaxIter::Int=0, 
+    ComputeEtaS::Bool=true)
+    return LIRKHyp_Step_Pre!(solver, DEq_MaxIter=DEq_MaxIter, ComputeEtaS=ComputeEtaS)
 end
 
 

@@ -1,14 +1,16 @@
 #-----------------------------------------------------------------
 #Implicit RK solver:
 
-function IRK_Step!(solver::SolverData; LS_RelTol::Float64=0.0)
+function IRK_Step!(solver::SolverData; LS_RelTol::Float64=0.0, 
+    ComputeEtaS::Bool=true)
 
-    return IRK_Step_Pre!(solver; LS_RelTol=LS_RelTol)
+    return IRK_Step_Pre!(solver; LS_RelTol=LS_RelTol, ComputeEtaS=ComputeEtaS)
 #     return IRK_Step_Post!(solver; LS_RelTol=LS_RelTol)
     
 end
 
-function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0)
+function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0, 
+    ComputeEtaS::Bool=true)
     
     println()
     t_start     = time()
@@ -276,7 +278,8 @@ function IRK_Step_Pre!(solver::SolverData; LS_RelTol::Float64=0.0)
             etaS_np1, 
                 etaS_elems_np1,
                 urec_np1        = etaS_reconstruction(solver, GetViews(u_k, solver.nVars, solver.fes.nDof), 
-                                    q=solver.SpaceNorm)
+                                    q=solver.SpaceNorm, 
+                                    ComputeEtaS=ComputeEtaS)
             solver.dlogetaS_dt  = (log(etaS_np1)-log(etaS_n))/Deltat_n
             solver.tetaS        += time()-t_ini
             printstyled("Space error computed in ", time()-t_ini, " seconds\n", color=:cyan)
