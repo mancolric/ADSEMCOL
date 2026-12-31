@@ -1,6 +1,8 @@
 include("test_CompressibleFlow.jl")
 include("InputData/ReactiveGasAuxFunctions.jl")
 
+#ShockFlame3_FXP(FesOrder=3, q=5.0, nu_hat=1e-7, D_hat=1e-7, kappa_rho_cv_hat=2e-7, ML=3.5, tf_hat=1e2, SaveRes=true, PlotFig=true, PlotVars=["Y_F", "Y_X", "Y_P", "rho", "p", "v", "RT", "M"], mFig=4, TolT=1e-4, RKMethod="KC35", hphat_min=1e-8, hphat_max=2e-1, SC=0, Deltat0hat=1e-8);
+
 function ShockFlame3_FXP(; FesOrder::Int=3, 
     tf_hat::Float64=20.0, RKMethod::String="KC35",
     epsilon_hat::Float64=0e-2, nu_hat::Float64=1e-2, kappa_rho_cv_hat::Float64=0e-6, D_hat::Float64=1e-2, 
