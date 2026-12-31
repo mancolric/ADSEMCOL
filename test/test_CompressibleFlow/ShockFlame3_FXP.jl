@@ -1,6 +1,5 @@
 include("test_CompressibleFlow.jl")
 include("InputData/ReactiveGasAuxFunctions.jl")
-using Interpolations
 
 function ShockFlame3_FXP(; FesOrder::Int=3, 
     tf_hat::Float64=20.0, RKMethod::String="KC35",
@@ -82,63 +81,57 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
     x0_shock            = 20.0*delta_flame
     
     #Target mesh sizes:
-    function hpmesh_fun(t::Float64, x::Vector{Matrix{Float64}})
-        hp_min      = hphat_min * Lc
-        hp_max      = hphat_max * Lc
-        hpmat       = @. hp_max - (hp_max-hp_min)*exp(-((x[1]-x0_shock)/(delta_flame))^6)
-        return hpmat
+    function hmesh_fun(x::VecOrMat{Float64})
+        h_min       = hphat_min*FesOrder * Lc
+        h_max       = hphat_max*FesOrder * Lc
+#         hmat        = @. h_max - (h_max-h_min)*exp(-((x[1]-x0_shock)/(delta_flame))^6)
+        hmat        = @. SmoothHeaviside(x-(x0_shock-5*delta_flame), delta_flame, h_max, h_min) + 
+                        SmoothHeaviside(x-(x0_shock+5*delta_flame), delta_flame, 0.0, h_max-h_min)
+        return hmat
     end
-#     figure()
-#     x_plot      = linspace(0.0, x2, 1000)
-#     hp_plot     = hpmesh_fun(0.0, [Matrix{Float64}(x_plot)])
-#     plot(x_plot, hp_plot)
-#     error("")
-    #
-    #Compute int(0,x, dx'/hmesh(x')):
-    nInterp         = 1000
-    Iv_interp       = zeros(nInterp)
-    xv_interp       = linspace(0.0, x2, nInterp)
-    for ii=1:nInterp-1
-        x_ii                = 0.5*(xv_interp[ii+1]+xv_interp[ii])
-        x_ii                = Matrix{Float64}([x_ii])
-        hp_ii               = hpmesh_fun(0.0, [x_ii])[1]
-        Iv_interp[ii+1]     = Iv_interp[ii] + 
-                                0.5*(xv_interp[ii+1]-xv_interp[ii])/hp_ii
-    end
-    #
-    #Correct sizes so that last element lies in right boundary. I.e., multiply mesh sizes
-    #by factor alpha<1 such that
-    #   N   = ceil(I(L))
-    #   int(0,L,dx/(alpha h))= N
-    #Then, I_new = I / alpha = I * N/I(L)
-    nElems          = ceil(Iv_interp[nInterp])
-    Iv_interp       .*= nElems / Iv_interp[nInterp]   #linear correction factor
     #
     #Compute nodes:
-    itp             = interpolate(Iv_interp, xv_interp, Gridded(Linear()))
-    xv_mesh         = itp(Vector{Float64}(1:nElems))
-    figure()
-    plot(xv_interp, Iv_interp, "b")
-    plot(xv_mesh, Vector(1:nElems))
-    error("")
+    xv_mesh, nElems = GenerateNodes(0.0, x2, hmesh_fun)
+    #
+#     figure()
+#     x_plot          = linspace(0.0, x2, 1000)
+#     h_plot          = hmesh_fun(x_plot)
+#     plot(x_plot, h_plot, "xb")
+#     xv_mesh_center  = 0.5*(xv_mesh[1:nElems]+xv_mesh[2:nElems+1])
+#     hv_mesh         = diff(xv_mesh)
+#     plot(xv_mesh_center, hv_mesh, "r")
+#     error("")
+    
+    #Generate mesh:
+    println("nElems=", nElems)
+    if nElems>4000
+        println("Too many elements")
+        return
+    end
+    mesh            = TrMesh_CreateFromGrid(xv_mesh, [0.0, y2])
     
     #Define diffusivities:
     function nu_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = nu_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
         return cmat
     end
     function kappa_rho_cv_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = kappa_rho_cv_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+#         cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
         return cmat
     end
     function D_fun(t::Float64, x::Vector{Matrix{Float64}})
         c_min       = D_hat * Lc^2 / tc
         c_max       = c_min * hphat_max/hphat_min
-        cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+#         cmat        = @. c_max - (c_max-c_min)*exp(-((x[1]-x0_shock)/(delta_flame))^2)
+        cmat        = @. SmoothHeaviside(x[1]-(x0_shock-5*delta_flame), delta_flame, c_max, c_min) + 
+                        SmoothHeaviside(x[1]-(x0_shock+5*delta_flame), delta_flame, 0.0, c_max-c_min)
 #         figure()
 #         plot(x[1], cmat, ".b")
 #         error("")
@@ -318,9 +311,9 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
         
             figure(figv[2].number)
             PyPlot.cla()
-#             plot(solver.mesh)
-            xv_mesh_center  = 0.5*(xv_mesh[1:length(xv_mesh)-1] + xv_mesh[2:length(xv_mesh)])
-            semilogy(xv_mesh_center, diff(xv_mesh), ".-b")
+            plot(solver.mesh)
+#             xv_mesh_center  = 0.5*(xv_mesh[1:length(xv_mesh)-1] + xv_mesh[2:length(xv_mesh)])
+#             semilogy(xv_mesh_center, diff(xv_mesh), ".-b")
             title(latexstring("t^n=", sprintf1("%.2e", solver.t), 
                     ", nElems=", sprintf1("%d", solver.mesh.nElems)), 
                     fontsize=10)
@@ -355,7 +348,7 @@ function ShockFlame3_FXP(; FesOrder::Int=3,
             #
             PyPlot.subplot(1, 2, 2)
             plot(tv, Mrelv, "-xb")
-            ylim(-0.5, 1.5*sqrt(gamma*RT0))
+            ylim(-0.5, 1.5*ML)
             xlabel(L"t")
             #
             if SaveFig && solver.t==tf

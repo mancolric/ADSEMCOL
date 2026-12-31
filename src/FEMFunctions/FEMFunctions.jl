@@ -229,3 +229,5 @@ include("TrElem.jl")
 include("TrMesh.jl")
 include("TrInt.jl")
 include("AMA.jl")
+include("Tr12.jl")
+

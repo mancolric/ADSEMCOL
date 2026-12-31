@@ -500,6 +500,10 @@ function TrPSpace(mesh::TrMesh, order::Int)
         error("order must be positive")
     end
     
+    if mesh.dim==1
+        return Tr12PSpace(mesh, order) 
+    end
+    
     PSpace              = TrPSpace()
     PSpace.mesh         = mesh
     PSpace.order        = order
